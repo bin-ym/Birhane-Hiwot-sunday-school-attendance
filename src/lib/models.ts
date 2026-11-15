@@ -1,7 +1,7 @@
 //src/lib/models.ts
 
 import { ObjectId } from "mongodb";
-import { GRADES } from "./constants";
+import { GRADES, DepartmentName } from "./constants";
 export type StudentClassification =
   | "Regular"
   | "Extension"
@@ -17,6 +17,12 @@ export type StudentLifecycleStatus =
   | "withdrawn"
   | "dropped"
   | "archived";
+
+export type StudentImportStatus =
+  | "completed"
+  | "pending_review"
+  | "quarantined"
+  | "cancelled";
 
 export interface Student {
   _id: ObjectId;
@@ -54,6 +60,10 @@ export interface Student {
   statusChangedByRole?: string;
   statusUpdatedAt?: Date;
   completionDate?: string;
+  importStatus?: StudentImportStatus;
+  importQuarantineReason?: string;
+  importReviewedBy?: string;
+  importReviewedAt?: Date;
 }
 
 export type EnrollmentStatus =
@@ -104,6 +114,9 @@ export interface Enrollment {
   qrCode?: string;
   startDate?: Date;
   endDate?: Date;
+  ambiguousGrade?: boolean;
+  requiresStreamResolution?: boolean;
+  requiresReview?: boolean;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -168,13 +181,20 @@ export interface StudentRequest {
   rejectionReason?: string;
 }
 export interface Attendance {
+  _id?: ObjectId;
   studentId: string;
   date: string;
+  calendar?: "ethiopian" | "gregorian";
+  isoUtcDate?: string;
+  timestamp?: string;
   present: boolean;
   hasPermission: boolean;
   reason?: string;
   markedBy?: string;
-  timestamp?: string;
+  markedByRole?: string;
+  Grade?: string;
+  classSessionId?: ObjectId | string;
+  scheduleSessionId?: ObjectId | string;
 }
 
 export interface Payment {
@@ -301,6 +321,8 @@ export interface ScheduleSession {
   department: string;
   classification?: StudentClassification | "All";
   grade: string;
+  grades?: string[];
+  classSessionId?: string;
   section?: string | null;
   date: string;
   sundayNumber?: number;
@@ -312,6 +334,8 @@ export interface ScheduleSession {
   topic?: string;
   assignedTeacherId?: string;
   assignedTeacherName?: string;
+  teacherIds?: string[];
+  primaryTeacherId?: string;
   assignedSchedulerId?: string;
   assignedSchedulerName?: string;
   notes?: string;
@@ -344,6 +368,9 @@ export interface ClassSession {
   endTime?: string; // e.g. "17:00"
   grades: string[]; // List of canonical Amharic grade names assigned to this class
   classification?: StudentClassification; // default "Regular"
+  department?: DepartmentName | string;
+  teacherIds?: string[];
+  primaryTeacherId?: string;
   description?: string;
   capacity?: number;
   enrolledCount?: number;

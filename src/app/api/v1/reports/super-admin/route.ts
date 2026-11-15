@@ -6,7 +6,7 @@ import { requireRole, sanitizeError } from "@/lib/apiAuth";
 import { enforceRateLimit } from "@/lib/rateLimit";
 import { getCorsHeaders, handleCorsPreflight } from "@/lib/cors";
 import { GRADE_OPTIONS } from "@/lib/constants";
-import { getCurrentEthiopianYear, academicYearMatchesEthiopian } from "@/lib/utils";
+import { getCurrentEthiopianYear, academicYearMatchesEthiopian, ethiopianDateStringToGregorian } from "@/lib/utils";
 
 export async function OPTIONS(req: NextRequest) {
   return handleCorsPreflight(req);
@@ -184,16 +184,29 @@ export async function GET(req: NextRequest) {
       })
       .toArray();
 
-    // Filter by date range in memory if supplied
+    // Filter by date range in memory with Ethiopian calendar support
     let filteredAttendance = attendanceDocs;
-    if (dateFrom) {
-      const from = new Date(dateFrom);
-      filteredAttendance = filteredAttendance.filter((a) => new Date(a.date) >= from);
-    }
-    if (dateTo) {
-      const to = new Date(dateTo);
-      to.setHours(23, 59, 59, 999);
-      filteredAttendance = filteredAttendance.filter((a) => new Date(a.date) <= to);
+    if (dateFrom || dateTo) {
+      const from = dateFrom ? new Date(dateFrom) : null;
+      const to = dateTo ? new Date(dateTo) : null;
+      if (to) to.setHours(23, 59, 59, 999);
+
+      filteredAttendance = filteredAttendance.filter((a) => {
+        let recDate: Date | null = null;
+        if (a.isoUtcDate) {
+          recDate = new Date(a.isoUtcDate);
+        } else if (a.date) {
+          recDate = ethiopianDateStringToGregorian(a.date);
+          if (!recDate || Number.isNaN(recDate.getTime())) {
+            const parsed = new Date(a.date);
+            if (!Number.isNaN(parsed.getTime())) recDate = parsed;
+          }
+        }
+        if (!recDate || Number.isNaN(recDate.getTime())) return false;
+        if (from && recDate < from) return false;
+        if (to && recDate > to) return false;
+        return true;
+      });
     }
 
     // Resolve any student IDs in attendance that were not in studentIdToStudentMap (e.g. if studentQuery was filtered or historical IDs)

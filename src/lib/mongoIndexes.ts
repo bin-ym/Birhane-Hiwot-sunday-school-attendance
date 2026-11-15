@@ -129,6 +129,12 @@ export async function ensureCoreMongoIndexes(db: Db): Promise<void> {
       { key: { status: 1 }, name: "idx_enrollments_status" },
       { key: { isCurrent: 1 }, name: "idx_enrollments_isCurrent" },
       {
+        key: { studentId: 1, academicYear: 1, classification: 1 },
+        name: "idx_enrollments_student_academic_current_unique",
+        unique: true,
+        partialFilterExpression: { isCurrent: true, status: "active" },
+      },
+      {
         key: { studentId: 1, academicYear: 1, classification: 1, grade: 1 },
         name: "idx_enrollments_student_academic_grade",
       },

@@ -79,6 +79,18 @@ export function canManageSchedules(role: unknown): boolean {
   return hasAnyRole(role, ["Super Admin", "Schedule Manager"]);
 }
 
+export function canManageScheduleForDepartment(
+  role: unknown,
+  targetDepartment: string | undefined,
+): boolean {
+  const normalized = normalizeRole(role);
+  if (!normalized) return false;
+  if (normalized === "Super Admin" || normalized === "Schedule Manager") return true;
+  if (normalized === "Education Admin" && targetDepartment === "Education") return true;
+  if (normalized === "HR Admin" && targetDepartment === "HR") return true;
+  return false;
+}
+
 export function canWriteStudents(role: unknown): boolean {
   return hasAnyRole(role, ["Super Admin", "HR Admin"]);
 }
@@ -287,7 +299,7 @@ export const ROLE_PERMISSIONS: Record<Permission, readonly UserRole[]> = {
   "payment:write": ["Super Admin", "HR Admin", "Attendance Facilitator"],
   "enrollment:write": ["Super Admin", "Education Admin"],
   "results:write": ["Super Admin", "Education Admin", "Education Facilitator"],
-  "schedule:write": ["Super Admin", "Schedule Manager"],
+  "schedule:write": ["Super Admin", "Schedule Manager", "Education Admin", "HR Admin"],
   "facilitator:manage": ["Super Admin", "HR Admin", "Education Admin"],
   "department-admin:manage": ["Super Admin"],
   "audit:read": ["Super Admin"],
@@ -325,6 +337,7 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> =
     "student:view", "student:create", "student:edit",
     "enrollment:view",
     "attendance:view", "attendance:record", "attendance:export",
+    "schedule:view", "schedule:write",
     "facilitator:view", "facilitator:manage",
     "department:view",
     "payment:view", "payment:write",
@@ -344,7 +357,7 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> =
     "student:view",
     "enrollment:view", "enrollment:write", "enrollment:approve",
     "attendance:view", "attendance:export",
-    "schedule:view",
+    "schedule:view", "schedule:write",
     "subject:view", "subject:manage",
     "facilitator:view", "facilitator:manage",
     "department:view",

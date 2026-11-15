@@ -319,14 +319,32 @@ export function parseEthiopianDateString(
     const year = parseInt(yearDigits, 10);
 
     let month = ETHIOPIAN_MONTHS.findIndex(
-      (m) => m.toLowerCase() === monthName.toLowerCase(),
+      (m) =>
+        m.toLowerCase().replace(/ē/g, "e") ===
+        monthName.toLowerCase().replace(/ē/g, "e"),
     );
     if (month === -1) {
       month = ETHIOPIAN_MONTHS_AMHARIC.indexOf(monthName);
     }
+    if (month === -1) {
+      const lower = monthName.toLowerCase();
+      if (lower === "pagume" || lower === "pagumen" || lower === "pagumē" || lower === "paguma") {
+        month = 12;
+      } else if (monthName === "ጳጉሜ" || monthName === "ጳጉመን") {
+        month = 12;
+      }
+    }
 
     if (month !== -1 && !Number.isNaN(day) && !Number.isNaN(year)) {
-      return { year, month: month + 1, day };
+      const eMonth = month + 1;
+      try {
+        const maxDays = getDaysInEthiopianMonth(year, eMonth);
+        if (day >= 1 && day <= maxDays) {
+          return { year, month: eMonth, day };
+        }
+      } catch {
+        return null;
+      }
     }
   }
 
@@ -336,8 +354,15 @@ export function parseEthiopianDateString(
     const year = parseInt(dashMatch[1], 10);
     const month = parseInt(dashMatch[2], 10);
     const day = parseInt(dashMatch[3], 10);
-    if (month >= 1 && month <= 13 && day >= 1 && day <= 30) {
-      return { year, month, day };
+    if (month >= 1 && month <= 13) {
+      try {
+        const maxDays = getDaysInEthiopianMonth(year, month);
+        if (day >= 1 && day <= maxDays) {
+          return { year, month, day };
+        }
+      } catch {
+        return null;
+      }
     }
   }
 
@@ -347,8 +372,15 @@ export function parseEthiopianDateString(
     const day = parseInt(slashMatch[1], 10);
     const month = parseInt(slashMatch[2], 10);
     const year = parseInt(slashMatch[3], 10);
-    if (month >= 1 && month <= 13 && day >= 1 && day <= 30) {
-      return { year, month, day };
+    if (month >= 1 && month <= 13) {
+      try {
+        const maxDays = getDaysInEthiopianMonth(year, month);
+        if (day >= 1 && day <= maxDays) {
+          return { year, month, day };
+        }
+      } catch {
+        return null;
+      }
     }
   }
 
@@ -403,8 +435,69 @@ export function isDateAfterEffectiveDate(
   return checkDateStr > effectiveDateStr;
 }
 
-export function getTodayEthiopianDateISO(): string {
-  const ethiopian = gregorianToEthiopian(new Date());
+export interface AddisAbabaDateParts {
+  year: number;
+  month: number;
+  day: number;
+  hour: number;
+  minute: number;
+  second: number;
+}
+
+/**
+ * Extracts exact calendar date and time parts in the institutional 'Africa/Addis_Ababa' timezone (UTC+3)
+ * using Intl.DateTimeFormat with formatToParts().
+ * Does NOT rely on new Date(formatter.format(now)), avoiding runtime locale parsing bugs.
+ */
+export function getAddisAbabaDateParts(date: Date = new Date()): AddisAbabaDateParts {
+  const formatter = new Intl.DateTimeFormat("en-US", {
+    timeZone: "Africa/Addis_Ababa",
+    year: "numeric",
+    month: "numeric",
+    day: "numeric",
+    hour: "numeric",
+    minute: "numeric",
+    second: "numeric",
+    hourCycle: "h23",
+  });
+  const parts = formatter.formatToParts(date);
+  const findPart = (type: string) => {
+    const p = parts.find((part) => part.type === type);
+    return p ? parseInt(p.value, 10) : 0;
+  };
+  return {
+    year: findPart("year"),
+    month: findPart("month"),
+    day: findPart("day"),
+    hour: findPart("hour"),
+    minute: findPart("minute"),
+    second: findPart("second"),
+  };
+}
+
+/**
+ * Returns Gregorian Date representation of today in the Africa/Addis_Ababa timezone at midday UTC.
+ */
+export function getAddisAbabaGregorianDate(date: Date = new Date()): Date {
+  const parts = getAddisAbabaDateParts(date);
+  return new Date(Date.UTC(parts.year, parts.month - 1, parts.day, 12, 0, 0));
+}
+
+/**
+ * Returns today's Ethiopian calendar date in the institutional Africa/Addis_Ababa timezone.
+ */
+export function getTodayEthiopianDateInAddisAbaba(date: Date = new Date()): { year: number; month: number; day: number } {
+  const parts = getAddisAbabaDateParts(date);
+  // Construct midday Gregorian Date so that local runtime timezone offsets cannot shift the date
+  const middayDate = new Date(Date.UTC(parts.year, parts.month - 1, parts.day, 12, 0, 0));
+  return gregorianToEthiopian(middayDate);
+}
+
+/**
+ * Returns today's Ethiopian calendar date formatted as YYYY-MM-DD in the Africa/Addis_Ababa timezone.
+ */
+export function getTodayEthiopianDateISO(date: Date = new Date()): string {
+  const ethiopian = getTodayEthiopianDateInAddisAbaba(date);
   return `${ethiopian.year}-${String(ethiopian.month).padStart(2, "0")}-${String(ethiopian.day).padStart(2, "0")}`;
 }
 

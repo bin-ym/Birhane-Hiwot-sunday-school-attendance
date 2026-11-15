@@ -70,18 +70,38 @@ export async function GET(req: NextRequest) {
         ])
       : [[], []];
 
+    // Group records by (studentId, date) to calculate distinct student-days with Presence Priority
+    const recordsByStudentDate = new Map<string, Map<string, typeof attendance[0][]>>();
+    for (const record of attendance) {
+      const sId = record.studentId;
+      const dateKey = String(record.date || "").trim();
+      let studentDates = recordsByStudentDate.get(sId);
+      if (!studentDates) {
+        studentDates = new Map<string, typeof attendance[0][]>();
+        recordsByStudentDate.set(sId, studentDates);
+      }
+      const dateRecords = studentDates.get(dateKey) || [];
+      dateRecords.push(record);
+      studentDates.set(dateKey, dateRecords);
+    }
+
     const attendanceByStudent = new Map<
       string,
       { presentDays: number; absentDays: number }
     >();
-    for (const record of attendance) {
-      const counts = attendanceByStudent.get(record.studentId) || {
-        presentDays: 0,
-        absentDays: 0,
-      };
-      if (record.present) counts.presentDays += 1;
-      else counts.absentDays += 1;
-      attendanceByStudent.set(record.studentId, counts);
+
+    for (const [sId, studentDates] of recordsByStudentDate.entries()) {
+      let presentDays = 0;
+      let absentDays = 0;
+      for (const dateRecords of studentDates.values()) {
+        const hasPresent = dateRecords.some((r) => r.present);
+        if (hasPresent) {
+          presentDays += 1;
+        } else {
+          absentDays += 1;
+        }
+      }
+      attendanceByStudent.set(sId, { presentDays, absentDays });
     }
 
     const paymentByStudent = new Map(payments.map((record) => [record.studentId, record]));

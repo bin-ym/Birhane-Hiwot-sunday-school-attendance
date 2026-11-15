@@ -3,6 +3,12 @@
 import { getDb } from "./mongodb";
 import { ObjectId, type Filter } from "mongodb";
 import type { ClassSession, ClassSessionDay, ClassSessionPeriod, StudentClassification } from "./models";
+import {
+  GRADE_DEFINITIONS,
+  GRADES,
+  GRADE_OPTIONS,
+  type DepartmentName,
+} from "./constants";
 import { logAudit } from "./auditLog";
 
 import { getGradeNumber } from "./utils";
@@ -15,17 +21,124 @@ export interface CreateClassSessionInput {
   session: ClassSessionPeriod;
   startTime?: string;
   endTime?: string;
-  grades: string[];
+  grades?: string[];
+  grade?: string; // legacy single grade fallback
   classification?: StudentClassification;
+  department?: DepartmentName | string;
+  teacherIds?: string[];
+  primaryTeacherId?: string;
+  assignedTeacherId?: string; // legacy single teacher fallback
   description?: string;
   capacity?: number;
   isActive?: boolean;
+}
+
+export function isCanonicalGrade(grade: string): boolean {
+  if (!grade || typeof grade !== "string") return false;
+  const trimmed = grade.trim();
+  if (!trimmed) return false;
+  if (GRADE_DEFINITIONS.some((d) => d.amharicName === trimmed || d.label === trimmed)) return true;
+  if ((GRADES as readonly string[]).includes(trimmed)) return true;
+  if (GRADE_OPTIONS.some((opt) => opt.value === trimmed || opt.label === trimmed)) return true;
+  if (trimmed.toLowerCase() === "preschool" || trimmed === "ቅድመ መደበኛ") return true;
+  if (trimmed.includes("ሰባተኛ ክፍል") || trimmed.includes("ስምንተኛ ክፍል")) return true;
+  if (/^(?:Grade\s*)?([0-9]|1[0-2])$/i.test(trimmed)) return true;
+  return false;
+}
+
+export function validateClassGrades(grades: string[]): {
+  valid: boolean;
+  error?: string;
+  normalizedGrades: string[];
+} {
+  if (!Array.isArray(grades) || grades.length === 0) {
+    return {
+      valid: false,
+      error: "At least one grade must be assigned to the class session",
+      normalizedGrades: [],
+    };
+  }
+  const seen = new Set<string>();
+  const normalizedGrades: string[] = [];
+  for (const g of grades) {
+    const trimmed = String(g || "").trim();
+    if (!trimmed) continue;
+    if (!isCanonicalGrade(trimmed)) {
+      return {
+        valid: false,
+        error: `Invalid grade '${trimmed}': must match canonical grade registry`,
+        normalizedGrades: [],
+      };
+    }
+    if (seen.has(trimmed)) {
+      return {
+        valid: false,
+        error: `Duplicate grade '${trimmed}' in class session`,
+        normalizedGrades: [],
+      };
+    }
+    seen.add(trimmed);
+    normalizedGrades.push(trimmed);
+  }
+
+  if (normalizedGrades.length === 0) {
+    return {
+      valid: false,
+      error: "At least one valid grade must be assigned to the class session",
+      normalizedGrades: [],
+    };
+  }
+
+  return { valid: true, normalizedGrades };
+}
+
+export function normalizeClassTeachers(
+  teacherIds?: string[],
+  primaryTeacherId?: string,
+  legacyTeacherId?: string,
+): {
+  teacherIds: string[];
+  primaryTeacherId?: string;
+} {
+  const list: string[] = [];
+  const seen = new Set<string>();
+
+  const rawList =
+    Array.isArray(teacherIds) && teacherIds.length > 0
+      ? teacherIds
+      : legacyTeacherId
+      ? [legacyTeacherId]
+      : [];
+
+  for (const tid of rawList) {
+    const trimmed = String(tid || "").trim();
+    if (trimmed && !seen.has(trimmed)) {
+      seen.add(trimmed);
+      list.push(trimmed);
+    }
+  }
+
+  let primary = primaryTeacherId ? String(primaryTeacherId).trim() : undefined;
+  if (primary && !seen.has(primary)) {
+    list.push(primary);
+    seen.add(primary);
+  }
+  if (!primary && list.length > 0) {
+    primary = list[0];
+  }
+
+  return { teacherIds: list, primaryTeacherId: primary };
 }
 
 export function serializeClassSession(session: ClassSession & { enrolledCount?: number }) {
   return {
     ...session,
     _id: session._id ? session._id.toString() : undefined,
+    grades: Array.isArray(session.grades) ? session.grades : [],
+    teacherIds: Array.isArray(session.teacherIds) ? session.teacherIds : [],
+    primaryTeacherId: session.primaryTeacherId || (session.teacherIds && session.teacherIds[0]) || undefined,
+    department: session.department || "Education",
+    capacity: typeof session.capacity === "number" ? session.capacity : undefined,
     enrolledCount: session.enrolledCount,
     createdAt: session.createdAt?.toISOString(),
     updatedAt: session.updatedAt?.toISOString(),
@@ -92,7 +205,7 @@ export async function getSessionActiveEnrollmentCount(
  * - Sunday Morning Children (ጠዋት ህጻናት) -> Grades Preschool–4
  * - Sunday Afternoon Adults (ከሰዓት አዋቂ) -> Grades 7–12
  */
-export const CANONICAL_CLASS_TEMPLATES: CreateClassSessionInput[] = [
+export const CANONICAL_CLASS_TEMPLATES: (CreateClassSessionInput & { grades: string[] })[] = [
   {
     academicYear: "",
     name: "Saturday Afternoon Children",
@@ -111,6 +224,7 @@ export const CANONICAL_CLASS_TEMPLATES: CreateClassSessionInput[] = [
       "ሰባተኛ ክፍል ከሰዓት", // legacy compatibility
     ],
     classification: "Regular",
+    department: "Education",
     description: "Saturday afternoon session for children in grades 5 through 7.",
     isActive: true,
   },
@@ -135,6 +249,7 @@ export const CANONICAL_CLASS_TEMPLATES: CreateClassSessionInput[] = [
       "አራተኛ ክፍል",
     ],
     classification: "Regular",
+    department: "Education",
     description: "Sunday morning session for young children (Preschool to Grade 4).",
     isActive: true,
   },
@@ -163,6 +278,7 @@ export const CANONICAL_CLASS_TEMPLATES: CreateClassSessionInput[] = [
       "አስራ ሁለተኛ ክፍል",
     ],
     classification: "Regular",
+    department: "Education",
     description: "Sunday afternoon session for mature youth and adults (Grades 7 to 12).",
     isActive: true,
   },
@@ -270,6 +386,28 @@ export async function createClassSession(
   const db = await getDb();
   const now = new Date();
 
+  const rawGrades =
+    Array.isArray(input.grades) && input.grades.length > 0
+      ? input.grades
+      : input.grade
+      ? [input.grade]
+      : [];
+
+  const gradeValidation = validateClassGrades(rawGrades);
+  if (!gradeValidation.valid) {
+    throw new Error(gradeValidation.error);
+  }
+
+  const { teacherIds, primaryTeacherId } = normalizeClassTeachers(
+    input.teacherIds,
+    input.primaryTeacherId,
+    input.assignedTeacherId,
+  );
+
+  if (input.capacity !== undefined && (typeof input.capacity !== "number" || input.capacity < 0)) {
+    throw new Error("Capacity must be a non-negative number");
+  }
+
   const doc: ClassSession = {
     academicYear: String(input.academicYear).trim(),
     name: input.name.trim(),
@@ -278,8 +416,11 @@ export async function createClassSession(
     session: input.session,
     startTime: input.startTime?.trim() || "",
     endTime: input.endTime?.trim() || "",
-    grades: Array.isArray(input.grades) ? input.grades : [],
+    grades: gradeValidation.normalizedGrades,
     classification: input.classification || "Regular",
+    department: input.department || "Education",
+    teacherIds,
+    primaryTeacherId,
     description: input.description?.trim() || "",
     capacity: typeof input.capacity === "number" ? input.capacity : undefined,
     isActive: input.isActive ?? true,
@@ -298,7 +439,7 @@ export async function createClassSession(
       userId: user.id || "system",
       userEmail: user.email || "system",
       userRole: user.role || "Super Admin",
-      summary: `Created class session "${doc.name}" (${doc.nameAmharic}) for ${doc.academicYear}`,
+      summary: `Created class session "${doc.name}" (${doc.nameAmharic}) for ${doc.academicYear} in ${doc.department}`,
     });
   }
 
@@ -324,12 +465,49 @@ export async function updateClassSession(
   if (input.session !== undefined) updateFields.session = input.session;
   if (input.startTime !== undefined) updateFields.startTime = input.startTime.trim();
   if (input.endTime !== undefined) updateFields.endTime = input.endTime.trim();
-  if (input.grades !== undefined) updateFields.grades = input.grades;
   if (input.classification !== undefined) updateFields.classification = input.classification;
   if (input.description !== undefined) updateFields.description = input.description.trim();
-  if (input.capacity !== undefined) updateFields.capacity = input.capacity;
   if (input.isActive !== undefined) updateFields.isActive = input.isActive;
   if (input.academicYear !== undefined) updateFields.academicYear = String(input.academicYear).trim();
+
+  if (input.grades !== undefined || input.grade !== undefined) {
+    const rawGrades =
+      Array.isArray(input.grades) && input.grades.length > 0
+        ? input.grades
+        : input.grade
+        ? [input.grade]
+        : [];
+    const gradeValidation = validateClassGrades(rawGrades);
+    if (!gradeValidation.valid) {
+      throw new Error(gradeValidation.error);
+    }
+    updateFields.grades = gradeValidation.normalizedGrades;
+  }
+
+  if (
+    input.teacherIds !== undefined ||
+    input.primaryTeacherId !== undefined ||
+    input.assignedTeacherId !== undefined
+  ) {
+    const { teacherIds, primaryTeacherId } = normalizeClassTeachers(
+      input.teacherIds,
+      input.primaryTeacherId,
+      input.assignedTeacherId,
+    );
+    updateFields.teacherIds = teacherIds;
+    updateFields.primaryTeacherId = primaryTeacherId;
+  }
+
+  if (input.department !== undefined) {
+    updateFields.department = String(input.department).trim();
+  }
+
+  if (input.capacity !== undefined) {
+    if (typeof input.capacity !== "number" || input.capacity < 0) {
+      throw new Error("Capacity must be a non-negative number");
+    }
+    updateFields.capacity = input.capacity;
+  }
 
   const result = await db.collection<ClassSession>("class_sessions").findOneAndUpdate(
     { _id: objId },

@@ -8,6 +8,7 @@ import { logAudit } from "@/lib/auditLog";
 
 // Manage permissions for Teachers
 const MANAGERIAL_ROLES = ["Super Admin", "Education Admin"];
+const TEACHER_VIEW_ROLES = ["Super Admin", "Education Admin", "Schedule Manager", "HR Admin", "Attendance Facilitator", "Education Facilitator"];
 
 async function getRequesterInfo(req: NextRequest): Promise<{ role: string; token: Record<string, unknown> } | NextResponse> {
   const { token, error } = await requireAuth(req);
@@ -21,7 +22,7 @@ export async function GET(req: NextRequest) {
     const requesterInfo = await getRequesterInfo(req);
     if (requesterInfo instanceof NextResponse) return requesterInfo;
     const { role: requesterRole, token } = requesterInfo;
-    if (!MANAGERIAL_ROLES.includes(requesterRole)) {
+    if (!TEACHER_VIEW_ROLES.includes(requesterRole)) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 

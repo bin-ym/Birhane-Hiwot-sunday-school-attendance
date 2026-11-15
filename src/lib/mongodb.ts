@@ -53,11 +53,12 @@ export async function getDb(): Promise<Db> {
     }
 
     const connectedClient = await clientPromise;
-    const dbName = process.env.MONGODB_DB || 'sunday_school';
+    const rawDbName = process.env.MONGODB_DB || 'sunday_school';
+    const dbName = rawDbName.replace(/ /g, '\u00A0');
     const db = connectedClient.db(dbName);
     cachedDb = db;
     await ensureCoreMongoIndexes(db);
-    console.log('MongoDB connected successfully to sunday_school');
+    console.log(`MongoDB connected successfully to ${rawDbName}`);
     return db;
   } catch (error) {
     console.error('MongoDB connection error:', error);
