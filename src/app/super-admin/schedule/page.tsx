@@ -79,7 +79,16 @@ export default function SuperAdminSchedulePage() {
   const [formStatus, setFormStatus] = useState<ScheduleStatus>("scheduled");
   const [formTopic, setFormTopic] = useState("");
   const [formTeacher, setFormTeacher] = useState("");
+  const [formTeacherId, setFormTeacherId] = useState("");
+  const [teachers, setTeachers] = useState<Array<{ _id: string; name: string; email: string; grade?: string }>>([]);
   const [formNotes, setFormNotes] = useState("");
+
+  useEffect(() => {
+    fetch("/api/v1/teachers")
+      .then((r) => (r.ok ? r.json() : []))
+      .then((data) => setTeachers(Array.isArray(data) ? data : []))
+      .catch(() => {});
+  }, []);
 
   const fetchSchedules = async () => {
     try {
@@ -149,6 +158,7 @@ export default function SuperAdminSchedulePage() {
     setFormStatus("scheduled");
     setFormTopic("");
     setFormTeacher("");
+    setFormTeacherId("");
     setFormNotes("");
     setIsCreateOpen(true);
   };
@@ -169,6 +179,7 @@ export default function SuperAdminSchedulePage() {
     setFormStatus(sch.status);
     setFormTopic(sch.topic || "");
     setFormTeacher(sch.assignedTeacherName || "");
+    setFormTeacherId(sch.assignedTeacherId || (sch.teacherIds && sch.teacherIds[0]) || "");
     setFormNotes(sch.notes || "");
     setIsCreateOpen(true);
   };
@@ -180,6 +191,9 @@ export default function SuperAdminSchedulePage() {
       const isEditing = Boolean(editingSchedule);
       const url = "/api/v1/schedules";
       const method = isEditing ? "PUT" : "POST";
+
+      const matchedTeacher = teachers.find((t) => t._id === formTeacherId);
+      const resolvedTeacherName = formTeacher.trim() || matchedTeacher?.name || undefined;
 
       const payload: Record<string, unknown> = {
         academicYear: formYear,
@@ -195,7 +209,10 @@ export default function SuperAdminSchedulePage() {
         endTime: formEndTime,
         status: formStatus,
         topic: formTopic.trim() || undefined,
-        assignedTeacherName: formTeacher.trim() || undefined,
+        assignedTeacherId: formTeacherId || undefined,
+        assignedTeacherName: resolvedTeacherName,
+        teacherIds: formTeacherId ? [formTeacherId] : undefined,
+        primaryTeacherId: formTeacherId || undefined,
         notes: formNotes.trim() || undefined,
       };
 
@@ -851,13 +868,31 @@ export default function SuperAdminSchedulePage() {
                   <label className="block text-xs font-bold text-gray-700 uppercase mb-1">
                     Assigned Teacher
                   </label>
-                  <input
-                    type="text"
-                    value={formTeacher}
-                    onChange={(e) => setFormTeacher(e.target.value)}
-                    placeholder="Teacher name"
-                    className="w-full px-3 py-2 text-xs border border-gray-200 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:outline-none"
-                  />
+                  <div className="space-y-1.5">
+                    <select
+                      value={formTeacherId}
+                      onChange={(e) => {
+                        setFormTeacherId(e.target.value);
+                        const t = teachers.find((x) => x._id === e.target.value);
+                        if (t) setFormTeacher(t.name);
+                      }}
+                      className="w-full px-3 py-2 text-xs border border-gray-200 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:outline-none bg-white"
+                    >
+                      <option value="">Select from teacher registry (optional)</option>
+                      {teachers.map((t) => (
+                        <option key={t._id} value={t._id}>
+                          {t.name} {t.grade ? `(${t.grade})` : ""}
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      type="text"
+                      value={formTeacher}
+                      onChange={(e) => setFormTeacher(e.target.value)}
+                      placeholder="Teacher name or override"
+                      className="w-full px-3 py-2 text-xs border border-gray-200 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:outline-none"
+                    />
+                  </div>
                 </div>
               </div>
 

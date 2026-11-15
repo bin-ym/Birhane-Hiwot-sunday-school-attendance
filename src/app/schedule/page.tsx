@@ -84,6 +84,8 @@ export default function SchedulerManagerPage() {
     return "Sunday School"; // Schedule Manager / Super Admin default
   }, [user]);
 
+  const isSuperAdmin = user?.role === "Super Admin";
+
   // Schedules state
   const [schedules, setSchedules] = useState<EnrichedSchedule[]>([]);
   const [loading, setLoading] = useState(true);
@@ -124,6 +126,20 @@ export default function SchedulerManagerPage() {
   const [formStatus, setFormStatus] = useState<ScheduleStatus>("scheduled");
   const [formTopic, setFormTopic] = useState("");
   const [formNotes, setFormNotes] = useState("");
+
+  // Teacher & Joint Classes states
+  const [teachers, setTeachers] = useState<Array<{ _id: string; name: string; email: string; grade?: string }>>([]);
+  const [formTeacherId, setFormTeacherId] = useState("");
+  const [formTeacherName, setFormTeacherName] = useState("");
+  const [formJointGrades, setFormJointGrades] = useState<string[]>([]);
+  const [isJointClass, setIsJointClass] = useState(false);
+
+  useEffect(() => {
+    fetch("/api/v1/teachers")
+      .then((r) => (r.ok ? r.json() : []))
+      .then((data) => setTeachers(Array.isArray(data) ? data : []))
+      .catch(() => {});
+  }, []);
 
   // Grade options dynamically linked to student classification for Quick Declare
   const availableQuickGrades = useMemo(() => {
@@ -352,6 +368,10 @@ export default function SchedulerManagerPage() {
     setFormStatus("scheduled");
     setFormTopic("");
     setFormNotes("");
+    setFormTeacherId("");
+    setFormTeacherName("");
+    setFormJointGrades([]);
+    setIsJointClass(false);
     setIsModalOpen(true);
   };
 
@@ -368,6 +388,11 @@ export default function SchedulerManagerPage() {
     setFormStatus(sch.status);
     setFormTopic(sch.topic || "");
     setFormNotes(sch.notes || "");
+    setFormTeacherId(sch.assignedTeacherId || (sch.teacherIds && sch.teacherIds[0]) || "");
+    setFormTeacherName(sch.assignedTeacherName || "");
+    const multiGrades = Array.isArray(sch.grades) && sch.grades.length > 1 ? sch.grades : [sch.grade];
+    setFormJointGrades(multiGrades);
+    setIsJointClass(Array.isArray(sch.grades) && sch.grades.length > 1);
     setIsModalOpen(true);
   };
 
@@ -379,12 +404,16 @@ export default function SchedulerManagerPage() {
       const url = "/api/v1/schedules";
       const method = isEditing ? "PUT" : "POST";
 
+      const matchedTeacher = teachers.find((t) => t._id === formTeacherId);
+      const resolvedTeacherName = formTeacherName.trim() || matchedTeacher?.name || undefined;
+
       const payload: Record<string, unknown> = {
         academicYear: String(currentYear),
         semester: formSemester,
         department: userDepartment,
         classification: formClassification,
         grade: formGrade,
+        grades: isJointClass && formJointGrades.length > 0 ? formJointGrades : [formGrade],
         section: formSection.trim() || undefined,
         date: formDate,
         sundayName: formSundayName.trim() || undefined,
@@ -392,6 +421,10 @@ export default function SchedulerManagerPage() {
         endTime: formEndTime,
         status: formStatus,
         topic: formTopic.trim() || undefined,
+        assignedTeacherId: formTeacherId || undefined,
+        assignedTeacherName: resolvedTeacherName,
+        teacherIds: formTeacherId ? [formTeacherId] : undefined,
+        primaryTeacherId: formTeacherId || undefined,
         notes: formNotes.trim() || undefined,
       };
 
@@ -751,6 +784,7 @@ export default function SchedulerManagerPage() {
                     <th className="py-3 px-4">Date & Sunday</th>
                     <th className="py-3 px-4">Classification</th>
                     <th className="py-3 px-4">Grade & Section</th>
+                    <th className="py-3 px-4">Teacher</th>
                     <th className="py-3 px-4">Time Window</th>
                     <th className="py-3 px-4">Lesson Topic / Reason</th>
                     <th className="py-3 px-4">Class Status</th>
@@ -784,6 +818,15 @@ export default function SchedulerManagerPage() {
 
                         <td className="py-3.5 px-4 font-bold text-gray-800">
                           {sch.grade} {sch.section ? `(${sch.section})` : ""}
+                          {Array.isArray(sch.grades) && sch.grades.length > 1 && (
+                            <span className="ml-1.5 px-1.5 py-0.5 rounded text-[10px] font-bold bg-purple-100 text-purple-700">
+                              Joint ({sch.grades.length})
+                            </span>
+                          )}
+                        </td>
+
+                        <td className="py-3.5 px-4 text-gray-800 font-medium">
+                          {sch.assignedTeacherName || "TBD"}
                         </td>
 
                         <td className="py-3.5 px-4 text-gray-700 font-mono">
@@ -855,7 +898,7 @@ export default function SchedulerManagerPage() {
                   })}
                   {filteredSchedules.length === 0 && (
                     <tr>
-                      <td colSpan={7} className="py-12 text-center text-gray-500">
+                      <td colSpan={8} className="py-12 text-center text-gray-500">
                         <CalendarX className="mx-auto h-8 w-8 text-gray-300 mb-2" />
                         <p className="font-semibold text-gray-700">No schedules found</p>
                         <p className="text-xs text-gray-400 mt-0.5">
@@ -874,19 +917,29 @@ export default function SchedulerManagerPage() {
       {/* TAB 2: CATEGORY REGISTRATION PERIODS */}
       {activeTab === "periods" && (
         <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-6 space-y-6">
+          {!isSuperAdmin && (
+            <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200 text-amber-800 flex items-center gap-3 text-xs font-semibold">
+              <AlertCircle className="h-5 w-5 text-amber-600 shrink-0" />
+              <span>
+                Registration windows are managed centrally by Super Admin. (Schedule Managers have view-only access).
+              </span>
+            </div>
+          )}
           <div className="flex items-center justify-between border-b border-gray-100 pb-4">
             <div>
               <h2 className="text-base font-bold text-gray-900">Registration Periods ({currentYear} E.C.)</h2>
               <p className="text-xs text-gray-500">Define registration opening, closing, and grace periods for student categories</p>
             </div>
-            <button
-              onClick={handleSavePeriods}
-              disabled={savingPeriods}
-              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl shadow-md disabled:opacity-50"
-            >
-              <Save className="h-3.5 w-3.5" />
-              {savingPeriods ? "Saving..." : "Save Periods"}
-            </button>
+            {isSuperAdmin && (
+              <button
+                onClick={handleSavePeriods}
+                disabled={savingPeriods}
+                className="inline-flex items-center gap-2 px-4 py-2 text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl shadow-md disabled:opacity-50"
+              >
+                <Save className="h-3.5 w-3.5" />
+                {savingPeriods ? "Saving..." : "Save Periods"}
+              </button>
+            )}
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -896,10 +949,11 @@ export default function SchedulerManagerPage() {
                 <div key={c.value} className="p-4 rounded-xl border border-gray-200 bg-gray-50/50 space-y-3">
                   <div className="flex items-center justify-between">
                     <span className="font-bold text-sm text-gray-900">{c.label} ({c.value})</span>
-                    <label className="flex items-center gap-1.5 text-xs font-semibold text-gray-700 cursor-pointer">
+                    <label className={`flex items-center gap-1.5 text-xs font-semibold text-gray-700 ${!isSuperAdmin ? "opacity-60 cursor-not-allowed" : "cursor-pointer"}`}>
                       <input
                         type="checkbox"
                         checked={p.isActive}
+                        disabled={!isSuperAdmin}
                         onChange={(e) =>
                           setPeriods((prev) => ({
                             ...prev,
@@ -921,7 +975,7 @@ export default function SchedulerManagerPage() {
                       label="Registration Open Date (ምዝገባ መክፈቻ)"
                       value={p.startDate}
                       onChange={(val) => handleChange(c.value, "startDate", val)}
-                      disabled={!canManageSchedules}
+                      disabled={!isSuperAdmin}
                       defaultEthiopianYear={currentYear}
                     />
 
@@ -929,7 +983,7 @@ export default function SchedulerManagerPage() {
                       label="Registration Close Date (የመጨረሻ ማጠቃለያ)"
                       value={p.registrationClosedDate}
                       onChange={(val) => handleChange(c.value, "registrationClosedDate", val)}
-                      disabled={!canManageSchedules}
+                      disabled={!isSuperAdmin}
                       defaultEthiopianYear={currentYear}
                     />
 
@@ -937,7 +991,7 @@ export default function SchedulerManagerPage() {
                       label="Period End Date (መደበኛ ማብቂያ)"
                       value={p.endDate}
                       onChange={(val) => handleChange(c.value, "endDate", val)}
-                      disabled={!canManageSchedules}
+                      disabled={!isSuperAdmin}
                       defaultEthiopianYear={currentYear}
                     />
                   </div>
@@ -998,6 +1052,96 @@ export default function SchedulerManagerPage() {
                       </option>
                     ))}
                   </select>
+                </div>
+              </div>
+
+              {/* Joint Class / Multiple Grades Selector */}
+              <div className="border border-indigo-100 rounded-2xl p-2.5 bg-indigo-50/30 space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <span className="font-bold text-gray-800 text-[11px]">
+                    Joint Class / Multiple Grades (የጋራ ክፍል)
+                  </span>
+                  <label className="relative inline-flex items-center cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={isJointClass}
+                      onChange={(e) => {
+                        setIsJointClass(e.target.checked);
+                        if (e.target.checked && formJointGrades.length === 0) {
+                          setFormJointGrades([formGrade]);
+                        }
+                      }}
+                      className="sr-only peer"
+                    />
+                    <div className="w-8 h-4 bg-gray-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-3 after:w-3 after:transition-all peer-checked:bg-indigo-600"></div>
+                  </label>
+                </div>
+                {isJointClass && (
+                  <div className="flex flex-wrap gap-1 pt-1">
+                    {availableFormGrades.map((g) => {
+                      const selected = formJointGrades.includes(g.value);
+                      return (
+                        <button
+                          type="button"
+                          key={g.value}
+                          onClick={() => {
+                            if (selected) {
+                              if (formJointGrades.length > 1) {
+                                setFormJointGrades(formJointGrades.filter((x) => x !== g.value));
+                              }
+                            } else {
+                              setFormJointGrades([...formJointGrades, g.value]);
+                            }
+                          }}
+                          className={`px-2 py-0.5 rounded-lg text-[10px] font-bold border transition-all ${
+                            selected
+                              ? "bg-indigo-600 text-white border-indigo-600 shadow-xs"
+                              : "bg-white text-gray-700 border-gray-200 hover:border-indigo-300"
+                          }`}
+                        >
+                          {g.label || g.value}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {/* Teacher Selector Row */}
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-bold text-gray-700 uppercase mb-1">
+                    Assigned Teacher
+                  </label>
+                  <select
+                    value={formTeacherId}
+                    onChange={(e) => {
+                      setFormTeacherId(e.target.value);
+                      const t = teachers.find((x) => x._id === e.target.value);
+                      if (t) setFormTeacherName(t.name);
+                    }}
+                    className="w-full px-3 py-2 border border-gray-200 rounded-xl"
+                  >
+                    <option value="">Select Teacher (መምህር ይምረጡ)</option>
+                    {teachers.map((t) => (
+                      <option key={t._id} value={t._id}>
+                        {t.name} {t.grade ? `(${t.grade})` : ""}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block font-bold text-gray-700 uppercase mb-1">
+                    Teacher Name / Note
+                  </label>
+                  <input
+                    type="text"
+                    value={formTeacherName}
+                    onChange={(e) => setFormTeacherName(e.target.value)}
+                    placeholder="Teacher name override or TBD"
+                    className="w-full px-3 py-2 border border-gray-200 rounded-xl"
+                  />
                 </div>
               </div>
 

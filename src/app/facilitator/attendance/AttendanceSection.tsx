@@ -311,8 +311,10 @@ export default function AttendanceSection() {
     try {
       const timestamp = formatEthiopianDate(new Date());
       const payload = {
+        calendar: "ethiopian",
         date: formattedDate,
-        sessionId: activeSession?._id,
+        classSessionId: activeSession?.classSessionId ? String(activeSession.classSessionId) : undefined,
+        scheduleSessionId: activeSession?._id ? String(activeSession._id) : undefined,
         attendance: allRecords
           .filter((r) => r.date === formattedDate)
           .map((r) => ({
