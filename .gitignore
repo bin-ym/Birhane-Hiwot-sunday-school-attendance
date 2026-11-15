@@ -28,6 +28,25 @@
 .DS_Store
 *.pem
 
+# Windows operating system files
+Thumbs.db
+ehthumbs.db
+
+# Local diagnostic workspace
+scratch/
+
+# Microsoft Office temporary lock files
+~$*
+
+# Temporary and backup files
+*.tmp
+*.temp
+*.bak
+*.old
+
+# GitNexus local metadata
+.gitnexus/
+
 # debug
 npm-debug.log*
 yarn-debug.log*
@@ -36,6 +55,7 @@ yarn-error.log*
 
 # env files (can opt-in for committing if needed)
 .env*
+!.env.example
 
 # vercel
 .vercel
@@ -66,9 +86,8 @@ docs/implementation-reports/
 # Logs
 *.log
 
-scripts/*.mjs
-!scripts/reconcile-legacy-enrollments.mjs
-!scripts/audit-student-unique-id.mjs
-!scripts/prepare-grades-8-and-12-dry-run.mjs
-test-mongo.mjs
+# Local scripts pending separate operational review
+scripts/seed-2019-new-database.mjs
+scripts/seed-grades-8-and-12-live.mjs
+scripts/provision-schedule-manager.mjs
 

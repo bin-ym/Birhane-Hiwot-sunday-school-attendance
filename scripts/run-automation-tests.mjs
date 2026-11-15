@@ -12,9 +12,12 @@ import { MongoClient } from "mongodb";
 import bcrypt from "bcryptjs";
 
 const BASE_URL = process.env.TEST_BASE_URL || "http://localhost:3000";
-const MONGODB_URI =
-  process.env.MONGODB_URI ||
-  "mongodb://ym:sunday_school@ac-zoyajqc-shard-00-00.tchv8s6.mongodb.net:27017,ac-zoyajqc-shard-00-01.tchv8s6.mongodb.net:27017,ac-zoyajqc-shard-00-02.tchv8s6.mongodb.net:27017/?ssl=true&replicaSet=atlas-cbb0fr-shard-0&authSource=admin&retryWrites=true&w=majority&appName=Cluster0";
+const MONGODB_URI = process.env.MONGODB_URI;
+
+if (!MONGODB_URI) {
+  console.error("MONGODB_URI environment variable is required.");
+  process.exit(1);
+}
 const MONGODB_DB = process.env.MONGODB_DB || "sunday_school";
 
 // Color formatting for console
