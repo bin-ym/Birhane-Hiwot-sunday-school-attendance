@@ -17,6 +17,7 @@ import {
   isGradeOfferedBySession,
   getSessionActiveEnrollmentCount,
 } from "./classSessionService";
+import { resolveGradeIdentity } from "./constants";
 
 export class EnrollmentServiceError extends Error {
   code:
@@ -128,13 +129,12 @@ async function generateUniqueIdForEnrollment(
   classification: StudentClassification,
 ): Promise<string> {
   const year = String(academicYear).slice(-2);
-  const gradeNum = String(getGradeNumber(grade)).padStart(2, "0");
+  const resolved = resolveGradeIdentity(grade);
+  const gradeNum = String(resolved.gradeNumber >= 0 ? resolved.gradeNumber : getGradeNumber(grade)).padStart(2, "0");
 
   let gradeStream = gradeNum;
-  if (grade === "ሰባተኛ ክፍል ጥዋት") {
-    gradeStream = `${gradeNum}-1`;
-  } else if (grade === "ሰባተኛ ክፍል ከሰዓት") {
-    gradeStream = `${gradeNum}-2`;
+  if (resolved.stream) {
+    gradeStream = `${gradeNum}-${resolved.stream.split("-")[1]}`;
   } else if (grade === "1ኛ ዓመት") {
     gradeStream = "01";
   } else if (grade === "2ኛ ዓመት") {

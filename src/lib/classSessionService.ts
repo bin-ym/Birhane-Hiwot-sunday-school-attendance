@@ -7,6 +7,8 @@ import {
   GRADE_DEFINITIONS,
   GRADES,
   GRADE_OPTIONS,
+  resolveGradeIdentity,
+  isGradeOfferedBySession,
   type DepartmentName,
 } from "./constants";
 import { logAudit } from "./auditLog";
@@ -145,38 +147,7 @@ export function serializeClassSession(session: ClassSession & { enrolledCount?: 
   };
 }
 
-/**
- * Checks if a canonical or formatted grade is offered by a class session.
- * Handles Grade 7 explicitly in both Saturday and Sunday cohorts.
- */
-export function isGradeOfferedBySession(
-  sessionGrades: string[] | undefined,
-  grade: string,
-): boolean {
-  if (!Array.isArray(sessionGrades) || sessionGrades.length === 0) return true;
-  const targetGrade = String(grade || "").trim();
-  const targetNum = getGradeNumber(targetGrade);
-
-  return sessionGrades.some((g) => {
-    const trimmed = String(g).trim();
-    if (trimmed === targetGrade) return true;
-    if (targetNum !== undefined && trimmed === String(targetNum)) return true;
-    if (targetNum !== undefined && getGradeNumber(trimmed) === targetNum) return true;
-    if (targetGrade.includes("7") && trimmed.includes("7")) return true;
-    if (targetGrade.includes("ሰባተኛ") && trimmed.includes("7")) return true;
-    if (
-      targetGrade.toLowerCase().includes("preschool") &&
-      trimmed.toLowerCase().includes("preschool")
-    )
-      return true;
-    if (
-      targetGrade.includes("ቅድመ") &&
-      (trimmed.includes("ቅድመ") || trimmed.toLowerCase().includes("preschool"))
-    )
-      return true;
-    return false;
-  });
-}
+export { isGradeOfferedBySession };
 
 /**
  * Calculates currently active enrollments for a class session.
@@ -215,17 +186,18 @@ export const CANONICAL_CLASS_TEMPLATES: (CreateClassSessionInput & { grades: str
     startTime: "14:00",
     endTime: "17:00",
     grades: [
-      "5",
-      "6",
-      "7",
       "አምስተኛ ክፍል",
       "ስድስተኛ ክፍል",
+      "ሰባተኛ ክፍል ቅዳሜ",
+      "ስምንተኛ ክፍል ቅዳሜ",
       "ሰባተኛ ክፍል",
+      "ሰባተኛ ክፍል ጥዋት",
+      "ስምንተኛ ክፍል ጥዋት",
       "ሰባተኛ ክፍል ከሰዓት", // legacy compatibility
     ],
     classification: "Regular",
     department: "Education",
-    description: "Saturday afternoon session for children in grades 5 through 7.",
+    description: "Saturday afternoon session for children in grades 5 through 8.",
     isActive: true,
   },
   {
@@ -237,11 +209,6 @@ export const CANONICAL_CLASS_TEMPLATES: (CreateClassSessionInput & { grades: str
     startTime: "08:00",
     endTime: "11:30",
     grades: [
-      "Preschool",
-      "1",
-      "2",
-      "3",
-      "4",
       "ቅድመ መደበኛ",
       "አንደኛ ክፍል",
       "ሁለተኛ ክፍል",
@@ -262,20 +229,17 @@ export const CANONICAL_CLASS_TEMPLATES: (CreateClassSessionInput & { grades: str
     startTime: "13:30",
     endTime: "17:00",
     grades: [
-      "7",
-      "8",
-      "9",
-      "10",
-      "11",
-      "12",
-      "ሰባተኛ ክፍል",
-      "ሰባተኛ ክፍል ጥዋት", // legacy compatibility
-      "ሰባተኛ ክፍል ከሰዓት", // legacy compatibility
-      "ስምንተኛ ክፍል",
+      "ሰባተኛ ክፍል እሁድ",
+      "ስምንተኛ ክፍል እሁድ",
       "ዘጠነኛ ክፍል",
       "አስረኛ ክፍል",
       "አስራ አንደኛ ክፍል",
       "አስራ ሁለተኛ ክፍል",
+      "ሰባተኛ ክፍል",
+      "ሰባተኛ ክፍል ጥዋት", // legacy compatibility
+      "ሰባተኛ ክፍል ከሰዓት", // legacy compatibility
+      "ስምንተኛ ክፍል",
+      "ስምንተኛ ክፍል ከሰዓት",
     ],
     classification: "Regular",
     department: "Education",

@@ -4,6 +4,11 @@ import {
   getAcademicYearLifecycle,
   getGradeNumber,
 } from "@/lib/utils";
+import {
+  resolveGradeIdentity,
+  isGradeAllowedForCategory,
+  isGradeOfferedBySession,
+} from "@/lib/constants";
 import type { CategoryPeriod, Student, UserRole } from "@/lib/models";
 import type { Db, ObjectId } from "mongodb";
 
@@ -13,34 +18,7 @@ export type StudentCreateBody = Omit<Student, "_id"> & {
   isNewStudent?: boolean;
 };
 
-export function isGradeOfferedBySession(
-  sessionGrades: string[] | undefined,
-  grade: string,
-): boolean {
-  if (!Array.isArray(sessionGrades) || sessionGrades.length === 0) return true;
-  const targetGrade = String(grade || "").trim();
-  const targetNum = getGradeNumber(targetGrade);
-
-  return sessionGrades.some((g) => {
-    const trimmed = String(g).trim();
-    if (trimmed === targetGrade) return true;
-    if (targetNum !== undefined && trimmed === String(targetNum)) return true;
-    if (targetNum !== undefined && getGradeNumber(trimmed) === targetNum) return true;
-    if (targetGrade.includes("7") && trimmed.includes("7")) return true;
-    if (targetGrade.includes("ሰባተኛ") && trimmed.includes("7")) return true;
-    if (
-      targetGrade.toLowerCase().includes("preschool") &&
-      trimmed.toLowerCase().includes("preschool")
-    )
-      return true;
-    if (
-      targetGrade.includes("ቅድመ") &&
-      (trimmed.includes("ቅድመ") || trimmed.toLowerCase().includes("preschool"))
-    )
-      return true;
-    return false;
-  });
-}
+export { isGradeOfferedBySession };
 
 export function serializeStudent<T extends { _id: ObjectId }>(student: T) {
   return {
@@ -86,7 +64,13 @@ export function validateStudentCreationBody(
   ] as const;
 
   for (const field of requiredFields) {
-    if (!(field in body)) {
+    const val = body[field];
+    if (
+      !(field in body) ||
+      val === undefined ||
+      val === null ||
+      (typeof val === "string" && !val.trim())
+    ) {
       return `${field} is required`;
     }
   }
@@ -100,6 +84,51 @@ export function validateStudentCreationBody(
 
     if (!ok) {
       return "photo_data_url must be a JPG or PNG data URL";
+    }
+  }
+
+  // Conditional validation based on Occupation
+  if (body.Occupation === "Student") {
+    if (!body.Class || typeof body.Class !== "string" || !body.Class.trim()) {
+      return "Class is required for students";
+    }
+    if (!body.School || typeof body.School !== "string" || !body.School.trim()) {
+      return "School is required for students";
+    }
+    if (body.School === "Other") {
+      if (
+        !body.School_Other ||
+        typeof body.School_Other !== "string" ||
+        !body.School_Other.trim()
+      ) {
+        return "School_Other is required when School is 'Other'";
+      }
+    }
+  } else if (body.Occupation === "Worker") {
+    if (
+      !body.Educational_Background ||
+      typeof body.Educational_Background !== "string" ||
+      !body.Educational_Background.trim()
+    ) {
+      return "Educational_Background is required for workers";
+    }
+    if (
+      !body.Place_of_Work ||
+      typeof body.Place_of_Work !== "string" ||
+      !body.Place_of_Work.trim()
+    ) {
+      return "Place_of_Work is required for workers";
+    }
+  }
+
+  // Address validation: if Address is "Other", Address_Other is required
+  if (body.Address === "Other") {
+    if (
+      !body.Address_Other ||
+      typeof body.Address_Other !== "string" ||
+      !body.Address_Other.trim()
+    ) {
+      return "Address_Other is required when Address is 'Other'";
     }
   }
 
@@ -246,6 +275,16 @@ export async function ensureStudentCreationAllowed({
     }
 
     body.classSessionName = sessionDoc.nameAmharic || sessionDoc.name;
+
+    // Validate category -> grade compatibility if classSessionName or sessionDoc name indicates a category
+    const categoryName = (sessionDoc.nameAmharic || sessionDoc.name || body.classSessionName || "").trim();
+    if (!isGradeAllowedForCategory(categoryName, body.Grade)) {
+      return {
+        ok: false,
+        status: 400,
+        error: `Grade '${body.Grade}' is not permitted for category '${categoryName}'.`,
+      };
+    }
 
     // 5. Server-side duplicate detection (Full Name + Mother's Name + Sex)
     const raw = body as any;

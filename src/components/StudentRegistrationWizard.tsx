@@ -35,7 +35,34 @@ import {
   getGradeNumberByName,
   schools,
   addresses,
+  AFTERNOON_CHILDREN_REGISTRATION_GRADES,
+  AFTERNOON_ADULTS_REGISTRATION_GRADES,
+  resolveGradeIdentity,
+  GRADE_OPTIONS,
+  isGradeOfferedBySession,
 } from "@/lib/constants";
+
+const occupationOptions = [
+  { value: "Student", label: "Student (ተማሪ)" },
+  { value: "Worker", label: "Worker (ሰራተኛ)" },
+];
+
+const studentClassOptions = [...Array(12)]
+  .map((_, i) => ({ value: `Grade ${1 + i}`, label: `Grade ${1 + i}` }))
+  .concat({ value: "University", label: "University (ዩኒቨርሲቲ)" });
+
+const educationalBackgroundOptions = [
+  { value: "1-12", label: "Grades 1-12 (1-12ኛ ክፍል)" },
+  { value: "ኮሌጅ/ዩኒቨርስቲ", label: "ኮሌጅ/ዩኒቨርስቲ (College/University)" },
+  { value: "ዲፕሎማ", label: "ዲፕሎማ (Diploma)" },
+  { value: "ድግሪ", label: "ድግሪ (Degree)" },
+  { value: "ማስትርስ", label: "ማስትርስ (Masters)" },
+];
+
+const placeOfWorkOptions = [
+  { value: "Government", label: "Government (የመንግስት)" },
+  { value: "Private", label: "Private (የግል)" },
+];
 
 interface StudentRegistrationWizardProps {
   userRole: UserRole;
@@ -152,11 +179,12 @@ export default function StudentRegistrationWizard({
     Sex: "Male",
     Phone_Number: "",
     Occupation: "Student",
-    School: "Government",
+    Class: "Grade 1",
+    School: "",
     School_Other: "",
     Educational_Background: "1-12",
-    Place_of_Work: "",
-    Address: "Addis Ababa",
+    Place_of_Work: "Government",
+    Address: "",
     Address_Other: "",
   });
 
@@ -174,6 +202,30 @@ export default function StudentRegistrationWizard({
       { year: currentEthiopianYear + 1, status: "upcoming", label: `${currentEthiopianYear + 1} ዓ.ም.` },
     ];
   }, [currentEthiopianYear]);
+
+  // Compute offered grades based on session and strict category rules
+  const getOfferedGradesForSession = useCallback(
+    (session: ClassSessionItem | null): string[] => {
+      if (!session) return [];
+      const catName = session.nameAmharic || session.name || "";
+      if (
+        catName.includes("ከሰዓት ህጻናት") ||
+        catName.toLowerCase().includes("afternoon children")
+      ) {
+        return [...AFTERNOON_CHILDREN_REGISTRATION_GRADES];
+      }
+      if (
+        catName.includes("ከሰዓት አዋቂ") ||
+        catName.toLowerCase().includes("afternoon adults")
+      ) {
+        return [...AFTERNOON_ADULTS_REGISTRATION_GRADES];
+      }
+      return GRADE_OPTIONS.filter((opt) =>
+        isGradeOfferedBySession(session.grades, opt.value),
+      ).map((opt) => opt.value);
+    },
+    [],
+  );
 
   // Fetch Registration Periods when selected year changes
   useEffect(() => {
@@ -221,8 +273,9 @@ export default function StudentRegistrationWizard({
           // If current selectedSession is not in new list, reset or auto-select first
           if (activeList.length > 0) {
             setSelectedSessionId(activeList[0]._id);
-            if (activeList[0].grades && activeList[0].grades.length > 0) {
-              setSelectedGrade(activeList[0].grades[0]);
+            const offered = getOfferedGradesForSession(activeList[0]);
+            if (offered.length > 0) {
+              setSelectedGrade(offered[0]);
             }
           } else {
             setSelectedSessionId("");
@@ -237,7 +290,7 @@ export default function StudentRegistrationWizard({
     return () => {
       active = false;
     };
-  }, [selectedAcademicYear, selectedClassification]);
+  }, [selectedAcademicYear, selectedClassification, getOfferedGradesForSession]);
 
   const selectedClassSession = useMemo(() => {
     return classSessions.find((s) => s._id === selectedSessionId) || null;
@@ -247,9 +300,14 @@ export default function StudentRegistrationWizard({
   const handleSelectSession = (id: string) => {
     setSelectedSessionId(id);
     const session = classSessions.find((s) => s._id === id);
-    if (session && Array.isArray(session.grades) && session.grades.length > 0) {
-      if (!session.grades.includes(selectedGrade)) {
-        setSelectedGrade(session.grades[0]);
+    if (session) {
+      const offered = getOfferedGradesForSession(session);
+      if (offered.length > 0) {
+        if (!offered.includes(selectedGrade)) {
+          setSelectedGrade(offered[0]);
+        }
+      } else {
+        setSelectedGrade("");
       }
     } else {
       setSelectedGrade("");
@@ -286,12 +344,25 @@ export default function StudentRegistrationWizard({
         if (!active) return;
         const newCount = (data.count || 0) + 1;
         const year = String(selectedAcademicYear).slice(-2);
-        const gradeNum = String(getGradeNumberByName(selectedGrade) || "01").padStart(2, "0");
+        const resolved = resolveGradeIdentity(selectedGrade);
+        const gradeNum = String(
+          resolved.gradeNumber >= 0 ? resolved.gradeNumber : getGradeNumberByName(selectedGrade) || 1
+        ).padStart(2, "0");
         let gradeStream = gradeNum;
 
-        if (selectedGrade.includes("ጥዋት") || selectedGrade.includes("Morning")) {
+        if (resolved.stream) {
+          gradeStream = `${gradeNum}-${resolved.stream.split("-")[1]}`;
+        } else if (
+          selectedGrade.includes("ጥዋት") ||
+          selectedGrade.includes("Morning") ||
+          selectedGrade.includes("ቅዳሜ")
+        ) {
           gradeStream = `${gradeNum}-1`;
-        } else if (selectedGrade.includes("ከሰዓት") || selectedGrade.includes("Afternoon")) {
+        } else if (
+          selectedGrade.includes("ከሰዓት") ||
+          selectedGrade.includes("Afternoon") ||
+          selectedGrade.includes("እሁድ")
+        ) {
           gradeStream = `${gradeNum}-2`;
         }
 
@@ -344,9 +415,31 @@ export default function StudentRegistrationWizard({
     if (!formData.Mothers_Name.trim()) errors.Mothers_Name = "Mother's name is required.";
     if (!formData.Christian_Name.trim()) errors.Christian_Name = "Christian name is required.";
     if (!formData.Phone_Number.trim()) errors.Phone_Number = "Phone number is required.";
-    if (!formData.Address.trim()) errors.Address = "Address is required.";
     if (!formData.DOB_Date || parseInt(formData.DOB_Date, 10) < 1 || parseInt(formData.DOB_Date, 10) > 30) {
       errors.DOB_Date = "Valid day (1–30) is required.";
+    }
+
+    // Occupation validation
+    if (formData.Occupation === "Student") {
+      if (!formData.Class.trim()) errors.Class = "Class (Grade) is required.";
+      if (!formData.School.trim()) errors.School = "School is required.";
+      if (formData.School === "Other" && !formData.School_Other.trim()) {
+        errors.School_Other = "Other school name is required.";
+      }
+    } else if (formData.Occupation === "Worker") {
+      if (!formData.Educational_Background.trim()) {
+        errors.Educational_Background = "Educational background is required.";
+      }
+      if (!formData.Place_of_Work.trim()) {
+        errors.Place_of_Work = "Place of work is required.";
+      }
+    }
+
+    // Address validation
+    if (!formData.Address.trim()) {
+      errors.Address = "Address is required.";
+    } else if (formData.Address === "Other" && !formData.Address_Other.trim()) {
+      errors.Address_Other = "Other address is required.";
     }
 
     setFormErrors(errors);
@@ -359,7 +452,7 @@ export default function StudentRegistrationWizard({
     setIsSubmitting(true);
 
     try {
-      const payload = {
+      const payload: Record<string, any> = {
         Unique_ID: formData.Unique_ID,
         First_Name: formData.First_Name.trim(),
         Father_Name: formData.Father_Name.trim(),
@@ -374,17 +467,28 @@ export default function StudentRegistrationWizard({
         Sex: formData.Sex,
         Phone_Number: formData.Phone_Number.trim(),
         Occupation: formData.Occupation,
-        School: formData.School === "Other" ? formData.School_Other : formData.School,
-        Educational_Background: formData.Educational_Background,
-        Place_of_Work: formData.Place_of_Work,
-        Address: formData.Address === "Other" ? formData.Address_Other : formData.Address,
+        Address: formData.Address,
+        Address_Other: formData.Address === "Other" ? formData.Address_Other.trim() : undefined,
         Academic_Year: selectedAcademicYear,
         Grade: selectedGrade,
         Classification: selectedClassification,
         classSessionId: selectedSessionId,
-        classSessionName: selectedClassSession ? selectedClassSession.nameAmharic || selectedClassSession.name : undefined,
+        classSessionName: selectedClassSession
+          ? selectedClassSession.nameAmharic || selectedClassSession.name
+          : undefined,
         isNewStudent: true,
       };
+
+      if (formData.Occupation === "Student") {
+        payload.Class = formData.Class;
+        payload.School = formData.School;
+        if (formData.School === "Other") {
+          payload.School_Other = formData.School_Other.trim();
+        }
+      } else if (formData.Occupation === "Worker") {
+        payload.Educational_Background = formData.Educational_Background;
+        payload.Place_of_Work = formData.Place_of_Work;
+      }
 
       const res = await fetch("/api/v1/students", {
         method: "POST",
@@ -423,11 +527,12 @@ export default function StudentRegistrationWizard({
       Sex: "Male",
       Phone_Number: "",
       Occupation: "Student",
-      School: "Government",
+      Class: "Grade 1",
+      School: "",
       School_Other: "",
       Educational_Background: "1-12",
-      Place_of_Work: "",
-      Address: "Addis Ababa",
+      Place_of_Work: "Government",
+      Address: "",
       Address_Other: "",
     });
     setCreatedStudentId(null);
@@ -807,63 +912,68 @@ export default function StudentRegistrationWizard({
           </div>
 
           {/* Step 2.2: Grade Selection (ONLY grades offered by the selected session!) */}
-          {selectedClassSession && (
-            <div className="bg-white rounded-3xl p-6 sm:p-8 border border-gray-200 shadow-xs space-y-4">
-              <div className="flex items-center gap-2">
-                <span className="flex h-7 w-7 items-center justify-center rounded-full bg-blue-100 text-blue-700 text-xs font-bold">
-                  4
-                </span>
-                <div>
-                  <h2 className="text-lg sm:text-xl font-bold text-gray-900">
-                    Select Grade (የክፍል ደረጃ)
-                  </h2>
-                  <p className="text-xs text-gray-500">
-                    Showing only grades offered by &quot;{selectedClassSession.nameAmharic}&quot;
-                  </p>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-3 pt-2">
-                {selectedClassSession.grades.map((g) => {
-                  const isSelected = selectedGrade === g;
-                  return (
-                    <button
-                      key={g}
-                      type="button"
-                      onClick={() => setSelectedGrade(g)}
-                      className={`p-3.5 rounded-2xl border-2 text-center transition-all ${
-                        isSelected
-                          ? "border-blue-600 bg-blue-600 text-white font-bold shadow-md shadow-blue-200 scale-102"
-                          : "border-gray-200 bg-gray-50/50 hover:bg-white hover:border-gray-300 text-gray-800 font-semibold"
-                      }`}
-                    >
-                      <span className="block text-sm sm:text-base">{getGradeLabel(g)}</span>
-                      <span className="block text-[10px] opacity-80 mt-0.5">Grade {g}</span>
-                    </button>
-                  );
-                })}
-              </div>
-
-              {/* Grade 7 Explicit Ambiguity Clarification Callout */}
-              {(selectedGrade.includes("7") || selectedGrade.includes("ሰባተኛ")) && (
-                <div className="p-4 rounded-2xl bg-indigo-50 border border-indigo-200 text-indigo-900 text-xs flex items-center gap-3">
-                  <ShieldCheck className="w-5 h-5 text-indigo-600 shrink-0" />
+          {selectedClassSession && (() => {
+            const offeredGrades = getOfferedGradesForSession(selectedClassSession);
+            return (
+              <div className="bg-white rounded-3xl p-6 sm:p-8 border border-gray-200 shadow-xs space-y-4">
+                <div className="flex items-center gap-2">
+                  <span className="flex h-7 w-7 items-center justify-center rounded-full bg-blue-100 text-blue-700 text-xs font-bold">
+                    4
+                  </span>
                   <div>
-                    <span className="font-bold">
-                      Grade 7 Placement: {selectedClassSession.nameAmharic} ({selectedClassSession.name})
-                    </span>
-                    <p className="text-indigo-700 mt-0.5">
-                      This student will attend on{" "}
-                      <strong>
-                        {selectedClassSession.dayOfWeek === "Saturday" ? "ቅዳሜ (Saturday)" : "እሁድ (Sunday)"}
-                      </strong>{" "}
-                      ({selectedClassSession.session === "Morning" ? "ጠዋት" : "ከሰዓት"}). The class meeting day is strictly governed by the selected class session.
+                    <h2 className="text-lg sm:text-xl font-bold text-gray-900">
+                      Select Grade (የክፍል ደረጃ)
+                    </h2>
+                    <p className="text-xs text-gray-500">
+                      Showing only grades offered by &quot;{selectedClassSession.nameAmharic}&quot;
                     </p>
                   </div>
                 </div>
-              )}
-            </div>
-          )}
+
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 pt-2">
+                  {offeredGrades.map((g) => {
+                    const isSelected = selectedGrade === g;
+                    return (
+                      <button
+                        key={g}
+                        type="button"
+                        onClick={() => setSelectedGrade(g)}
+                        className={`p-3.5 rounded-2xl border-2 text-center transition-all ${
+                          isSelected
+                            ? "border-blue-600 bg-blue-600 text-white font-bold shadow-md shadow-blue-200 scale-102"
+                            : "border-gray-200 bg-gray-50/50 hover:bg-white hover:border-gray-300 text-gray-800 font-semibold"
+                        }`}
+                      >
+                        <span className="block text-sm sm:text-base">{getGradeLabel(g)}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Grade 7/8 Stream Clarification Callout */}
+                {(selectedGrade.includes("7") ||
+                  selectedGrade.includes("8") ||
+                  selectedGrade.includes("ሰባተኛ") ||
+                  selectedGrade.includes("ስምንተኛ")) && (
+                  <div className="p-4 rounded-2xl bg-indigo-50 border border-indigo-200 text-indigo-900 text-xs flex items-center gap-3">
+                    <ShieldCheck className="w-5 h-5 text-indigo-600 shrink-0" />
+                    <div>
+                      <span className="font-bold">
+                        Cohort Placement: {selectedClassSession.nameAmharic} ({selectedClassSession.name})
+                      </span>
+                      <p className="text-indigo-700 mt-0.5">
+                        This student will attend on{" "}
+                        <strong>
+                          {selectedClassSession.dayOfWeek === "Saturday" ? "ቅዳሜ (Saturday)" : "እሁድ (Sunday)"}
+                        </strong>{" "}
+                        ({selectedClassSession.session === "Morning" ? "ጠዋት" : "ከሰዓት"}). The class meeting day is strictly governed by the selected class session.
+                      </p>
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
 
           {/* Step 2 Actions */}
           <div className="flex items-center justify-between pt-2">
@@ -1136,19 +1246,189 @@ export default function StudentRegistrationWizard({
                 <label className="block text-xs font-bold text-gray-700 mb-1">
                   Address (አድራሻ) *
                 </label>
-                <input
-                  type="text"
+                <select
                   value={formData.Address}
                   onChange={(e) => setFormData({ ...formData, Address: e.target.value })}
-                  placeholder="e.g. ገርጂ / ቦሌ"
                   className={`w-full text-sm border rounded-xl p-3 focus:ring-2 focus:ring-blue-500 bg-white ${
                     formErrors.Address ? "border-red-500" : "border-gray-300"
                   }`}
-                />
+                >
+                  <option value="">-- አድራሻ ይምረጡ (Select Address) --</option>
+                  {addresses.map((a) => (
+                    <option key={a.value} value={a.value}>
+                      {a.label}
+                    </option>
+                  ))}
+                </select>
                 {formErrors.Address && (
                   <p className="text-xs text-red-600 mt-1">{formErrors.Address}</p>
                 )}
               </div>
+            </div>
+
+            {/* Other Address input if Address === "Other" */}
+            {formData.Address === "Other" && (
+              <div>
+                <label className="block text-xs font-bold text-gray-700 mb-1">
+                  Other Address (ሌላ አድራሻ) *
+                </label>
+                <input
+                  type="text"
+                  value={formData.Address_Other}
+                  onChange={(e) => setFormData({ ...formData, Address_Other: e.target.value })}
+                  placeholder="e.g. ገርጂ / ቦሌ"
+                  className={`w-full text-sm border rounded-xl p-3 focus:ring-2 focus:ring-blue-500 bg-white ${
+                    formErrors.Address_Other ? "border-red-500" : "border-gray-300"
+                  }`}
+                />
+                {formErrors.Address_Other && (
+                  <p className="text-xs text-red-600 mt-1">{formErrors.Address_Other}</p>
+                )}
+              </div>
+            )}
+
+            {/* Occupation Section (Student vs Worker) */}
+            <div className="pt-4 border-t border-gray-100 space-y-4">
+              <label className="block text-xs font-bold text-gray-700">
+                Occupation (የሥራ ሁኔታ) *
+              </label>
+              <div className="grid grid-cols-2 gap-3 max-w-md">
+                {occupationOptions.map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => setFormData({ ...formData, Occupation: opt.value })}
+                    className={`py-3 px-4 rounded-xl border-2 text-sm font-bold text-center transition-all ${
+                      formData.Occupation === opt.value
+                        ? "border-blue-600 bg-blue-50 text-blue-900"
+                        : "border-gray-200 bg-white text-gray-700 hover:border-gray-300"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+
+              {/* Conditional Fields for Student */}
+              {formData.Occupation === "Student" && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
+                  <div>
+                    <label className="block text-xs font-bold text-gray-700 mb-1">
+                      Academic Class / Level (የመደበኛ ትምህርት ክፍል) *
+                    </label>
+                    <select
+                      value={formData.Class}
+                      onChange={(e) => setFormData({ ...formData, Class: e.target.value })}
+                      className={`w-full text-sm border rounded-xl p-3 focus:ring-2 focus:ring-blue-500 bg-white ${
+                        formErrors.Class ? "border-red-500" : "border-gray-300"
+                      }`}
+                    >
+                      {studentClassOptions.map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                    {formErrors.Class && (
+                      <p className="text-xs text-red-600 mt-1">{formErrors.Class}</p>
+                    )}
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-gray-700 mb-1">
+                      School (ትምህርት ቤት) *
+                    </label>
+                    <select
+                      value={formData.School}
+                      onChange={(e) => setFormData({ ...formData, School: e.target.value })}
+                      className={`w-full text-sm border rounded-xl p-3 focus:ring-2 focus:ring-blue-500 bg-white ${
+                        formErrors.School ? "border-red-500" : "border-gray-300"
+                      }`}
+                    >
+                      <option value="">-- ትምህርት ቤት ይምረጡ (Select School) --</option>
+                      {schools.map((s) => (
+                        <option key={s.value} value={s.value}>
+                          {s.label}
+                        </option>
+                      ))}
+                    </select>
+                    {formErrors.School && (
+                      <p className="text-xs text-red-600 mt-1">{formErrors.School}</p>
+                    )}
+                  </div>
+
+                  {formData.School === "Other" && (
+                    <div className="sm:col-span-2">
+                      <label className="block text-xs font-bold text-gray-700 mb-1">
+                        Other School Name (የሌላ ትምህርት ቤት ስም) *
+                      </label>
+                      <input
+                        type="text"
+                        value={formData.School_Other}
+                        onChange={(e) => setFormData({ ...formData, School_Other: e.target.value })}
+                        placeholder="e.g. ተክለሃይማኖት ት/ቤት"
+                        className={`w-full text-sm border rounded-xl p-3 focus:ring-2 focus:ring-blue-500 bg-white ${
+                          formErrors.School_Other ? "border-red-500" : "border-gray-300"
+                        }`}
+                      />
+                      {formErrors.School_Other && (
+                        <p className="text-xs text-red-600 mt-1">{formErrors.School_Other}</p>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Conditional Fields for Worker */}
+              {formData.Occupation === "Worker" && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
+                  <div>
+                    <label className="block text-xs font-bold text-gray-700 mb-1">
+                      Educational Background (የትምህርት ደረጃ) *
+                    </label>
+                    <select
+                      value={formData.Educational_Background}
+                      onChange={(e) =>
+                        setFormData({ ...formData, Educational_Background: e.target.value })
+                      }
+                      className={`w-full text-sm border rounded-xl p-3 focus:ring-2 focus:ring-blue-500 bg-white ${
+                        formErrors.Educational_Background ? "border-red-500" : "border-gray-300"
+                      }`}
+                    >
+                      {educationalBackgroundOptions.map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                    {formErrors.Educational_Background && (
+                      <p className="text-xs text-red-600 mt-1">{formErrors.Educational_Background}</p>
+                    )}
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-gray-700 mb-1">
+                      Place of Work (የሥራ ቦታ) *
+                    </label>
+                    <select
+                      value={formData.Place_of_Work}
+                      onChange={(e) => setFormData({ ...formData, Place_of_Work: e.target.value })}
+                      className={`w-full text-sm border rounded-xl p-3 focus:ring-2 focus:ring-blue-500 bg-white ${
+                        formErrors.Place_of_Work ? "border-red-500" : "border-gray-300"
+                      }`}
+                    >
+                      {placeOfWorkOptions.map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                    {formErrors.Place_of_Work && (
+                      <p className="text-xs text-red-600 mt-1">{formErrors.Place_of_Work}</p>
+                    )}
+                  </div>
+                </div>
+              )}
             </div>
           </div>
 
@@ -1230,7 +1510,15 @@ export default function StudentRegistrationWizard({
                 <div>
                   <span className="text-xs text-gray-500 font-medium block">Phone & Address:</span>
                   <span className="text-sm font-semibold text-gray-800">
-                    {formData.Phone_Number} · {formData.Address}
+                    {formData.Phone_Number} · {formData.Address === "Other" ? formData.Address_Other : formData.Address}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-xs text-gray-500 font-medium block">Occupation & Details:</span>
+                  <span className="text-sm font-semibold text-gray-800">
+                    {formData.Occupation === "Student"
+                      ? `Student · ${formData.Class} (${formData.School === "Other" ? formData.School_Other : formData.School})`
+                      : `Worker · ${formData.Educational_Background} (${formData.Place_of_Work})`}
                   </span>
                 </div>
               </div>
