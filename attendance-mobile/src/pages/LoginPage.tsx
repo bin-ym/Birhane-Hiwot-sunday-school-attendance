@@ -40,7 +40,7 @@ export default function LoginPage({ defaultServerUrl, onLogin }: LoginPageProps)
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), 6000);
 
-      const res = await fetch(`${target}/api/mobile/auth`, {
+      const res = await fetch(`${target}/api/v1/mobile/auth`, {
         method: "OPTIONS",
         signal: controller.signal,
       });
