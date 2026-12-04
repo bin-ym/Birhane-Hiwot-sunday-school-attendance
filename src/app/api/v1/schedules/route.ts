@@ -7,7 +7,6 @@ import { ScheduleSession, ScheduleStatus } from "@/lib/models";
 import { GRADES, CLASSIFICATION_GRADE_OPTIONS, StudentClassification } from "@/lib/constants";
 import { logAudit } from "@/lib/auditLog";
 import {
-  timesOverlap,
   validateTimeWindow,
   detectScheduleConflict,
 } from "@/lib/scheduleService";
@@ -128,8 +127,8 @@ export async function POST(req: NextRequest) {
       date,
       sundayNumber,
       sundayName,
-      startTime = "08:30",
-      endTime = "11:30",
+      startTime,
+      endTime,
       status = "scheduled",
       topic,
       assignedTeacherId,
@@ -140,14 +139,29 @@ export async function POST(req: NextRequest) {
       declareAllGrades,
     } = body;
 
-    if (!academicYear || !semester || (!grade && (!Array.isArray(rawGrades) || rawGrades.length === 0)) || !date) {
+    // A day can be declared for every grade without passing an explicit grade.
+    const wantsAllGrades = declareAllGrades === true || grade === "All";
+    const validStatuses: ScheduleStatus[] = ["scheduled", "completed", "cancelled"];
+    const normalizedStatus: ScheduleStatus = validStatuses.includes(status)
+      ? (status as ScheduleStatus)
+      : "scheduled";
+    const classificationValue = classification || "All";
+    const sessionStart = startTime ? String(startTime).trim() : "08:30";
+    const sessionEnd = endTime ? String(endTime).trim() : "11:30";
+
+    if (
+      !academicYear ||
+      !semester ||
+      !date ||
+      (!wantsAllGrades && !grade && (!Array.isArray(rawGrades) || rawGrades.length === 0))
+    ) {
       return NextResponse.json(
-        { error: "Missing required fields: academicYear, semester, grade, date" },
+        { error: "Missing required fields: academicYear, semester, date, and a grade (or declareAllGrades)" },
         { status: 400 }
       );
     }
 
-    const timeValidation = validateTimeWindow(startTime, endTime);
+    const timeValidation = validateTimeWindow(sessionStart, sessionEnd);
     if (!timeValidation.valid) {
       return NextResponse.json({ error: timeValidation.error }, { status: 400 });
     }
@@ -164,14 +178,16 @@ export async function POST(req: NextRequest) {
     const db = await getDb();
 
     // Check if declaring for ALL grades under this classification
-    if (declareAllGrades || grade === "All") {
+    if (wantsAllGrades) {
       const gradesToApply =
-        classification &&
-        classification !== "All" &&
-        CLASSIFICATION_GRADE_OPTIONS[classification as StudentClassification]
-          ? CLASSIFICATION_GRADE_OPTIONS[classification as StudentClassification].map((g) => g.value)
-          : [...GRADES];
+        grade && grade !== "All"
+          ? [String(grade).trim()]
+          : classificationValue !== "All" &&
+              CLASSIFICATION_GRADE_OPTIONS[classificationValue as StudentClassification]
+            ? CLASSIFICATION_GRADE_OPTIONS[classificationValue as StudentClassification].map((g) => g.value)
+            : [...GRADES];
       let affectedCount = 0;
+      const now = new Date().toISOString();
 
       for (const targetGrade of gradesToApply) {
         const queryFilter: Record<string, unknown> = {
@@ -180,65 +196,73 @@ export async function POST(req: NextRequest) {
           academicYear: String(academicYear).trim(),
         };
 
-        if (classification && classification !== "All") {
-          queryFilter.classification = classification;
+        if (classificationValue !== "All") {
+          queryFilter.classification = classificationValue;
         }
 
-        const existing = await db.collection<ScheduleSession>("schedules").findOne(queryFilter);
+        const existingCount = await db
+          .collection("schedules")
+          .countDocuments(queryFilter);
 
-        if (existing) {
-          await db.collection("schedules").updateOne(
-            { _id: existing._id },
-            {
-              $set: {
-                status: (status as ScheduleStatus) || "scheduled",
-                notes: notes ? String(notes).trim() : existing.notes,
-                topic: topic ? String(topic).trim() : existing.topic,
-                classification,
-                updatedAt: new Date().toISOString(),
-              },
-            }
-          );
+        if (existingCount > 0) {
+          // Only change fields that were explicitly provided. In particular, declaring
+          // "all classifications" must not erase each session's original classification.
+          const update: Record<string, unknown> = {
+            status: normalizedStatus,
+            updatedAt: now,
+          };
+          if (classificationValue !== "All") update.classification = classificationValue;
+          if (notes) update.notes = String(notes).trim();
+          if (topic) update.topic = String(topic).trim();
+          if (sundayName) update.sundayName = String(sundayName).trim();
+          if (startTime) update.startTime = sessionStart;
+          if (endTime) update.endTime = sessionEnd;
+          if (assignedTeacherId) update.assignedTeacherId = String(assignedTeacherId);
+          if (assignedTeacherName) update.assignedTeacherName = String(assignedTeacherName).trim();
+
+          // Update every matching session (there can be one per classification).
+          await db.collection("schedules").updateMany(queryFilter, { $set: update });
+          affectedCount += existingCount;
         } else {
           await db.collection("schedules").insertOne({
             academicYear: String(academicYear).trim(),
             semester: String(semester).trim(),
             department: resolvedDepartment,
-            classification,
+            classification: classificationValue,
             grade: targetGrade,
             grades: [targetGrade],
             date: String(date).trim(),
             sundayNumber: sundayNumber ? Number(sundayNumber) : undefined,
             sundayName: sundayName ? String(sundayName).trim() : undefined,
-            startTime: String(startTime).trim(),
-            endTime: String(endTime).trim(),
-            status: (status as ScheduleStatus) || "scheduled",
+            startTime: sessionStart,
+            endTime: sessionEnd,
+            status: normalizedStatus,
             topic: topic ? String(topic).trim() : undefined,
             assignedTeacherId: assignedTeacherId ? String(assignedTeacherId) : undefined,
             assignedTeacherName: assignedTeacherName ? String(assignedTeacherName).trim() : undefined,
             assignedSchedulerId: String(token.id || ""),
             assignedSchedulerName: String(token.name || token.email || ""),
             notes: notes ? String(notes).trim() : undefined,
-            createdAt: new Date().toISOString(),
-            updatedAt: new Date().toISOString(),
+            createdAt: now,
+            updatedAt: now,
           });
+          affectedCount++;
         }
-        affectedCount++;
       }
 
       logAudit({
         action: "create",
         collection: "schedules",
-        documentId: `bulk-${date}-${classification}`,
+        documentId: `bulk-${date}-${classificationValue}`,
         userId: String(token.id || ""),
         userEmail: String(token.email || ""),
         userRole: String(token.role || ""),
-        summary: `Declared class status '${status}' for ${classification} across all grades on ${date} (${affectedCount} sessions)`,
+        summary: `Declared class status '${normalizedStatus}' for ${classificationValue} across all grades on ${date} (${affectedCount} sessions)`,
       });
 
       return NextResponse.json(
         {
-          message: `Class status '${status}' applied to all grades for ${classification} on ${date}`,
+          message: `Class status '${normalizedStatus}' applied to all grades for ${classificationValue} on ${date}`,
           affectedCount,
         },
         { status: 201 }
@@ -277,15 +301,15 @@ export async function POST(req: NextRequest) {
     const conflict = await detectScheduleConflict(
       {
         date: String(date).trim(),
-        startTime: String(startTime).trim(),
-        endTime: String(endTime).trim(),
+        startTime: sessionStart,
+        endTime: sessionEnd,
         grade: effectivePrimaryGrade,
         grades: effectiveGrades,
         teacherIds: teacherIdList,
         primaryTeacherId: effectivePrimaryTeacher,
         assignedTeacherId: effectivePrimaryTeacher || (assignedTeacherId ? String(assignedTeacherId) : undefined),
         classSessionId: classSessionId ? String(classSessionId) : undefined,
-        status,
+        status: normalizedStatus,
       },
       db,
     );
@@ -298,7 +322,7 @@ export async function POST(req: NextRequest) {
       academicYear: String(academicYear).trim(),
       semester: String(semester).trim(),
       department: resolvedDepartment,
-      classification,
+      classification: classificationValue,
       grade: effectivePrimaryGrade,
       grades: effectiveGrades,
       classSessionId: classSessionId ? String(classSessionId).trim() : undefined,
@@ -306,9 +330,9 @@ export async function POST(req: NextRequest) {
       date: String(date).trim(),
       sundayNumber: sundayNumber ? Number(sundayNumber) : undefined,
       sundayName: sundayName ? String(sundayName).trim() : undefined,
-      startTime: String(startTime).trim(),
-      endTime: String(endTime).trim(),
-      status: (status as ScheduleStatus) || "scheduled",
+      startTime: sessionStart,
+      endTime: sessionEnd,
+      status: normalizedStatus,
       topic: topic ? String(topic).trim() : undefined,
       assignedTeacherId: effectivePrimaryTeacher || (assignedTeacherId ? String(assignedTeacherId) : undefined),
       assignedTeacherName: assignedTeacherName ? String(assignedTeacherName).trim() : undefined,
@@ -330,7 +354,7 @@ export async function POST(req: NextRequest) {
       userId: String(token.id || ""),
       userEmail: String(token.email || ""),
       userRole: String(token.role || ""),
-      summary: `Created schedule session (${status}) for ${effectivePrimaryGrade} (${classification}) on ${date} in ${resolvedDepartment}`,
+      summary: `Created schedule session (${normalizedStatus}) for ${effectivePrimaryGrade} (${classificationValue}) on ${date} in ${resolvedDepartment}`,
     });
 
     return NextResponse.json(
