@@ -34,6 +34,7 @@ ehthumbs.db
 
 # Local diagnostic workspace
 scratch/
+backups/
 
 # Microsoft Office temporary lock files
 ~$*
