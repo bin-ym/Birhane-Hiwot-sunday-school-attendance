@@ -20,7 +20,9 @@ export type AuditCollection =
   | "rbac_permissions"
   | "system_settings"
   | "class_sessions"
-  | "enrollments";
+  | "enrollments"
+  | "category_periods"
+  | "registration_periods";
 
 export interface AuditEntry {
   timestamp: Date;

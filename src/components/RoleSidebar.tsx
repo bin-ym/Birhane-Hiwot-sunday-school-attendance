@@ -88,11 +88,11 @@ function SidebarNavPanel({
     <aside
       className={cn(
         bgColor,
-        "flex flex-col border-r border-white/5 text-white shadow-2xl",
+        "flex flex-col border-r border-white/5 text-white shadow-2xl overflow-hidden select-none",
         className,
       )}
     >
-      <div className="shrink-0 p-6 md:p-8">
+      <div className="shrink-0 p-5 md:p-6 border-b border-white/5">
         <h2
           className={`text-2xl font-black leading-tight bg-gradient-to-r bg-clip-text text-transparent md:text-3xl ${logoGradient}`}
         >
@@ -103,24 +103,31 @@ function SidebarNavPanel({
         </h2>
       </div>
 
-      <div className="relative min-h-0 flex-1 space-y-2 overflow-y-auto px-4 pb-2 no-scrollbar">
-        {links.map((l) => (
-          <Link
-            key={l.href}
-            href={l.href}
-            onClick={onNavigate}
-            className={`group flex items-center gap-3 rounded-xl px-4 py-3 text-sm font-semibold transition-all duration-200
-              ${pathname === l.href ? activeColor : `${hoverColor} text-gray-300 hover:text-white`}`}
-          >
-            <div
-              className={`h-1.5 w-1.5 rounded-full ${pathname === l.href ? "bg-white" : "bg-transparent group-hover:bg-white/30"}`}
-            />
-            {l.label}
-          </Link>
-        ))}
-      </div>
+      <nav
+        className="relative min-h-0 flex-1 space-y-1.5 overflow-y-auto overflow-x-hidden px-3 py-3 overscroll-contain focus:outline-none"
+        aria-label={`${roleTitle} navigation`}
+      >
+        {links.map((l) => {
+          const isActive = pathname === l.href;
+          return (
+            <Link
+              key={l.href}
+              href={l.href}
+              onClick={onNavigate}
+              aria-current={isActive ? "page" : undefined}
+              className={`group flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-semibold transition-all duration-200
+                ${isActive ? activeColor : `${hoverColor} text-gray-300 hover:text-white`}`}
+            >
+              <div
+                className={`h-1.5 w-1.5 rounded-full shrink-0 ${isActive ? "bg-white" : "bg-transparent group-hover:bg-white/30"}`}
+              />
+              <span className="truncate">{l.label}</span>
+            </Link>
+          );
+        })}
+      </nav>
 
-      <div className="shrink-0 border-t border-white/5 bg-black/20 p-4">
+      <div className="shrink-0 border-t border-white/10 bg-black/25 p-3.5">
         <LogoutButton />
       </div>
     </aside>
@@ -149,6 +156,7 @@ export default function RoleSidebar({
         <div
           className="fixed bottom-0 left-0 right-0 top-[var(--app-navbar-height)] z-40 bg-black/50 backdrop-blur-sm transition-opacity md:hidden"
           onClick={toggle}
+          aria-hidden="true"
         />
       )}
 
@@ -160,7 +168,7 @@ export default function RoleSidebar({
         theme={theme}
         onNavigate={toggle}
         className={cn(
-          "fixed bottom-0 left-0 top-[var(--app-navbar-height)] z-50 w-72 transform transition-transform duration-300 ease-in-out md:hidden",
+          "fixed bottom-0 left-0 top-[var(--app-navbar-height)] z-50 w-72 h-[calc(100dvh-var(--app-navbar-height))] max-h-[calc(100dvh-var(--app-navbar-height))] transform transition-transform duration-300 ease-in-out md:hidden",
           isOpen ? "translate-x-0" : "-translate-x-full",
         )}
       />
@@ -171,7 +179,7 @@ export default function RoleSidebar({
         links={links}
         pathname={pathname}
         theme={theme}
-        className="hidden min-h-[calc(100vh-var(--app-navbar-height))] w-64 shrink-0 lg:w-72 md:flex sticky top-[var(--app-navbar-height)] self-start"
+        className="hidden h-[calc(100dvh-var(--app-navbar-height))] max-h-[calc(100dvh-var(--app-navbar-height))] w-64 shrink-0 lg:w-72 md:flex sticky top-[var(--app-navbar-height)] self-start"
       />
     </>
   );

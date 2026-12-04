@@ -60,7 +60,7 @@ export async function POST(
   { params }: { params: Promise<{ studentId: string }> },
 ) {
   try {
-    const { error } = await requireAdmin(req);
+    const { token, error } = await requireAdmin(req);
     if (error) return error;
 
     const { studentId } = await params;
@@ -71,35 +71,25 @@ export async function POST(
       );
     }
 
-    const db = await getDb();
-    const student = await db
-      .collection("students")
-      .findOne({ _id: new ObjectId(studentId) });
-
-    if (!student) {
-      return NextResponse.json({ error: "Student not found" }, { status: 404 });
-    }
-
-    const qrText = createSignedQrText(student.Unique_ID);
-    const QRCode = await import("qrcode");
-    const qrDataUrl = await QRCode.toDataURL(qrText, {
-      errorCorrectionLevel: "H",
-      margin: 2,
-      width: 256,
+    const { repairStudentQr } = await import("@/lib/qr");
+    const result = await repairStudentQr(studentId, {
+      id: String(token?.id || token?.sub || ""),
+      email: String(token?.email || ""),
+      role: String(token?.role || "Admin"),
     });
 
-    await db.collection("students").updateOne(
-      { _id: new ObjectId(studentId) },
-      { $set: { qr_code: qrDataUrl, updatedAt: new Date() } },
-    );
-
     return NextResponse.json(
-      { ok: true, message: "QR code regenerated successfully", qr_code: qrDataUrl },
+      {
+        ok: true,
+        message: "QR code repaired and verified successfully",
+        qr_code: result.qrDataUrl,
+        uniqueId: result.verifiedUniqueId,
+      },
       { status: 200 },
     );
   } catch (error) {
     return NextResponse.json(
-      { error: (error as Error).message || "Failed to regenerate QR code" },
+      { error: (error as Error).message || "Failed to repair QR code" },
       { status: 500 },
     );
   }

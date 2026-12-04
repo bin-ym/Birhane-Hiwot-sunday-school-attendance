@@ -1,6 +1,6 @@
 import { ObjectId, Db } from "mongodb";
 import { getDb } from "@/lib/mongodb";
-import { Student, StudentLifecycleStatus, Enrollment } from "@/lib/models";
+import { Student, StudentLifecycleStatus, StudentImportStatus, Enrollment } from "@/lib/models";
 import { checkPermission } from "@/lib/rbacServer";
 import { logAudit } from "@/lib/auditLog";
 import {
@@ -51,6 +51,16 @@ export function isAttendanceAllowedForStudent(
   attendanceDate: string,
 ): boolean {
   if (!student) return true;
+
+  // Import quarantine integrity: quarantined, cancelled, and pending_review records
+  // must never have attendance marked, while educational lifecycle status remains distinct
+  if (
+    student.importStatus === "quarantined" ||
+    student.importStatus === "cancelled" ||
+    student.importStatus === "pending_review"
+  ) {
+    return false;
+  }
 
   const status = student.status?.toLowerCase();
   const isRestricted =
@@ -425,4 +435,97 @@ export async function updateStudentLifecycleStatus(
     updatedEnrollment,
     newEnrollment,
   };
+}
+
+export interface UpdateStudentImportStatusOptions {
+  studentId: string | ObjectId;
+  importStatus: StudentImportStatus;
+  quarantineReason?: string;
+  user?: { id?: string; email?: string; role?: string };
+  db?: Db;
+}
+
+/**
+ * Updates student import quarantine / integrity status separately from educational lifecycle status.
+ * CRITICAL ARCHITECTURE RULE:
+ * This operation NEVER modifies student.status (educational lifecycle) and NEVER deletes student records.
+ */
+export async function updateStudentImportStatus(
+  options: UpdateStudentImportStatusOptions,
+): Promise<Student> {
+  const { studentId, importStatus, quarantineReason, user } = options;
+  const db = options.db ?? (await getDb());
+
+  const studentObjId =
+    typeof studentId === "string" && ObjectId.isValid(studentId)
+      ? new ObjectId(studentId)
+      : studentId instanceof ObjectId
+        ? studentId
+        : null;
+
+  const studentQuery = studentObjId
+    ? { _id: studentObjId }
+    : { Unique_ID: String(studentId) };
+
+  const student = await db.collection<Student>("students").findOne(studentQuery);
+  if (!student) {
+    throw new StudentLifecycleError("Student not found", "STUDENT_NOT_FOUND", 404);
+  }
+
+  // Permission check
+  if (user?.role) {
+    const isAllowed = await checkPermission(user.role, "student:write");
+    if (!isAllowed) {
+      throw new StudentLifecycleError(
+        "You do not have permission to manage student import status.",
+        "UNAUTHORIZED",
+        403,
+      );
+    }
+  }
+
+  const previousImportStatus = student.importStatus || "completed";
+  const now = new Date();
+
+  const updates: Partial<Student> = {
+    importStatus,
+    importQuarantineReason: quarantineReason || undefined,
+    importReviewedBy: user?.email || user?.id || "system",
+    importReviewedAt: now,
+  };
+
+  const updateResult = await db.collection<Student>("students").findOneAndUpdate(
+    { _id: student._id },
+    { $set: updates },
+    { returnDocument: "after" },
+  );
+
+  const updatedStudent = updateResult || { ...student, ...updates };
+
+  await logAudit(
+    {
+      action: "update",
+      collection: "students",
+      documentId: student._id.toString(),
+      userId: user?.id || user?.email || "system",
+      userEmail: user?.email || "system",
+      userRole: user?.role || "system",
+      summary: `Student import status changed from ${previousImportStatus} to ${importStatus}: ${quarantineReason || "Import status transition"}`,
+      changedFields: [
+        "importStatus",
+        "importQuarantineReason",
+        "importReviewedBy",
+        "importReviewedAt",
+      ],
+      ...( {
+        studentId: student._id.toString(),
+        previousImportStatus,
+        newImportStatus: importStatus,
+        quarantineReason: quarantineReason || "",
+      } as any ),
+    },
+    db,
+  );
+
+  return updatedStudent;
 }

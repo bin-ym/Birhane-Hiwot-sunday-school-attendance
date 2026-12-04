@@ -2,6 +2,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
   getClassSessions,
+  getClassSessionById,
   createClassSession,
   updateClassSession,
   deleteClassSession,
@@ -9,6 +10,7 @@ import {
 } from "@/lib/classSessionService";
 import { requireAuth, requirePermission, sanitizeError } from "@/lib/apiAuth";
 import { enforceRateLimit } from "@/lib/rateLimit";
+import { canManageScheduleForDepartment } from "@/lib/rbac";
 import type { StudentClassification } from "@/lib/models";
 
 export async function GET(req: NextRequest) {
@@ -64,6 +66,14 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "At least one grade must be assigned to the class session" }, { status: 400 });
     }
 
+    const targetDept = body.department || "Education";
+    if (!canManageScheduleForDepartment(token.role, targetDept)) {
+      return NextResponse.json(
+        { error: `Forbidden: You cannot manage class sessions for the ${targetDept} department` },
+        { status: 403 },
+      );
+    }
+
     const created = await createClassSession(
       {
         academicYear: String(body.academicYear).trim(),
@@ -74,7 +84,12 @@ export async function POST(req: NextRequest) {
         startTime: body.startTime,
         endTime: body.endTime,
         grades: body.grades,
+        grade: body.grade,
         classification: body.classification || "Regular",
+        department: targetDept,
+        teacherIds: body.teacherIds,
+        primaryTeacherId: body.primaryTeacherId,
+        assignedTeacherId: body.assignedTeacherId,
         description: body.description,
         capacity: body.capacity,
         isActive: body.isActive ?? true,
@@ -87,8 +102,8 @@ export async function POST(req: NextRequest) {
     );
 
     return NextResponse.json(serializeClassSession(created), { status: 201 });
-  } catch (err) {
-    return NextResponse.json({ error: sanitizeError(err) }, { status: 500 });
+  } catch (err: any) {
+    return NextResponse.json({ error: sanitizeError(err.message || err) }, { status: 500 });
   }
 }
 
@@ -100,6 +115,26 @@ export async function PUT(req: NextRequest) {
     const body = await req.json();
     if (!body || !body._id) {
       return NextResponse.json({ error: "_id is required for update" }, { status: 400 });
+    }
+
+    const existing = await getClassSessionById(body._id);
+    if (!existing) {
+      return NextResponse.json({ error: "Class session not found" }, { status: 404 });
+    }
+
+    const currentDept = existing.department || "Education";
+    if (!canManageScheduleForDepartment(token.role, currentDept)) {
+      return NextResponse.json(
+        { error: `Forbidden: You cannot modify class sessions outside your department (${currentDept})` },
+        { status: 403 },
+      );
+    }
+
+    if (body.department && !canManageScheduleForDepartment(token.role, body.department)) {
+      return NextResponse.json(
+        { error: `Forbidden: You cannot assign class sessions to unauthorized department (${body.department})` },
+        { status: 403 },
+      );
     }
 
     const updated = await updateClassSession(
@@ -117,8 +152,8 @@ export async function PUT(req: NextRequest) {
     }
 
     return NextResponse.json(serializeClassSession(updated), { status: 200 });
-  } catch (err) {
-    return NextResponse.json({ error: sanitizeError(err) }, { status: 500 });
+  } catch (err: any) {
+    return NextResponse.json({ error: sanitizeError(err.message || err) }, { status: 500 });
   }
 }
 
@@ -131,6 +166,19 @@ export async function DELETE(req: NextRequest) {
     const id = searchParams.get("id");
     if (!id) {
       return NextResponse.json({ error: "id parameter is required" }, { status: 400 });
+    }
+
+    const existing = await getClassSessionById(id);
+    if (!existing) {
+      return NextResponse.json({ error: "Class session not found" }, { status: 404 });
+    }
+
+    const currentDept = existing.department || "Education";
+    if (!canManageScheduleForDepartment(token.role, currentDept)) {
+      return NextResponse.json(
+        { error: `Forbidden: You cannot delete class sessions outside your department (${currentDept})` },
+        { status: 403 },
+      );
     }
 
     const deleted = await deleteClassSession(
@@ -147,7 +195,7 @@ export async function DELETE(req: NextRequest) {
     }
 
     return NextResponse.json({ success: true }, { status: 200 });
-  } catch (err) {
-    return NextResponse.json({ error: sanitizeError(err) }, { status: 500 });
+  } catch (err: any) {
+    return NextResponse.json({ error: sanitizeError(err.message || err) }, { status: 500 });
   }
 }

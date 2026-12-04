@@ -14,6 +14,7 @@ describe("Phase 6 business validation and UI authorization", () => {
 
   it("rejects malformed attendance payloads before writing to the database", () => {
     const result = validateAttendanceSubmission({
+      calendar: "gregorian",
       date: "2026-03-01",
       attendance: [{ studentId: "", present: true }],
     });

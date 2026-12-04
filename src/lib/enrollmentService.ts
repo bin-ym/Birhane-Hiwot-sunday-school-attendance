@@ -1,6 +1,7 @@
 import { getDb } from "./mongodb";
 import { ObjectId } from "mongodb";
 import type { Db } from "mongodb";
+import { withLock } from "./distributedLock";
 import type {
   Enrollment,
   EnrollmentStatus,
@@ -16,6 +17,7 @@ import {
   isGradeOfferedBySession,
   getSessionActiveEnrollmentCount,
 } from "./classSessionService";
+import { resolveGradeIdentity } from "./constants";
 
 export class EnrollmentServiceError extends Error {
   code:
@@ -127,13 +129,12 @@ async function generateUniqueIdForEnrollment(
   classification: StudentClassification,
 ): Promise<string> {
   const year = String(academicYear).slice(-2);
-  const gradeNum = String(getGradeNumber(grade)).padStart(2, "0");
+  const resolved = resolveGradeIdentity(grade);
+  const gradeNum = String(resolved.gradeNumber >= 0 ? resolved.gradeNumber : getGradeNumber(grade)).padStart(2, "0");
 
   let gradeStream = gradeNum;
-  if (grade === "ሰባተኛ ክፍል ጥዋት") {
-    gradeStream = `${gradeNum}-1`;
-  } else if (grade === "ሰባተኛ ክፍል ከሰዓት") {
-    gradeStream = `${gradeNum}-2`;
+  if (resolved.stream) {
+    gradeStream = `${gradeNum}-${resolved.stream.split("-")[1]}`;
   } else if (grade === "1ኛ ዓመት") {
     gradeStream = "01";
   } else if (grade === "2ኛ ዓመት") {
@@ -164,6 +165,27 @@ async function generateUniqueIdForEnrollment(
   throw new EnrollmentServiceError("UNIQUE_ID_COLLISION", "Failed to create a unique enrollment ID");
 }
 
+/**
+ * Identifies historical grade strings that are ambiguous because they omit an explicit
+ * stream or shift distinction (e.g., generic "ሰባተኛ ክፍል" without "ጥዋት" or "ከሰዓት").
+ * Crucial rule: Ambiguous records must NOT be silently rewritten or guessed.
+ */
+export function isAmbiguousGradeStream(grade: string): boolean {
+  if (!grade) return false;
+  const trimmed = grade.trim();
+  if (
+    trimmed === "ሰባተኛ ክፍል" ||
+    trimmed === "Grade 7" ||
+    trimmed === "7" ||
+    trimmed === "ስምንተኛ ክፍል" ||
+    trimmed === "Grade 8" ||
+    trimmed === "8"
+  ) {
+    return true;
+  }
+  return false;
+}
+
 export async function getEnrollmentById(
   enrollmentId: string | ObjectId,
   db?: Db,
@@ -179,9 +201,16 @@ export async function getEnrollmentsByStudent(
 ): Promise<Enrollment[]> {
   const database = db ?? (await getDb());
   const id = toObjectId(studentId, "studentId");
-  return database
+  const byObjId = await database
     .collection<Enrollment>("enrollments")
     .find({ studentId: id })
+    .sort({ academicYear: 1, createdAt: 1 })
+    .toArray();
+  if (byObjId && byObjId.length > 0) return byObjId;
+
+  return database
+    .collection<Enrollment>("enrollments")
+    .find({ studentId: id.toString() as any })
     .sort({ academicYear: 1, createdAt: 1 })
     .toArray();
 }
@@ -192,10 +221,19 @@ export async function getCurrentEnrollment(
 ): Promise<Enrollment | null> {
   const database = db ?? (await getDb());
   const id = toObjectId(studentId, "studentId");
-  return database
+  const byObjId = await database
     .collection<Enrollment>("enrollments")
     .findOne({
       studentId: id,
+      isCurrent: true,
+      status: { $in: ["active", "completed", "repeated"] },
+    });
+  if (byObjId) return byObjId;
+
+  return database
+    .collection<Enrollment>("enrollments")
+    .findOne({
+      studentId: id.toString() as any,
       isCurrent: true,
       status: { $in: ["active", "completed", "repeated"] },
     });
@@ -210,12 +248,31 @@ export async function findExistingEnrollment(
 ): Promise<Enrollment | null> {
   const database = db ?? (await getDb());
   const id = toObjectId(studentId, "studentId");
-  return database.collection<Enrollment>("enrollments").findOne({
+  const byObjId = await database.collection<Enrollment>("enrollments").findOne({
     studentId: id,
     academicYear: String(academicYear),
     classification: normalizeClassification(classification),
     grade: String(grade),
   });
+  if (byObjId) return byObjId;
+
+  return database.collection<Enrollment>("enrollments").findOne({
+    studentId: id.toString() as any,
+    academicYear: String(academicYear),
+    classification: normalizeClassification(classification),
+    grade: String(grade),
+  });
+}
+
+/**
+ * Canonical student-level distributed lock key.
+ * Used by all operations that create, transfer, or modify a student's enrollment placement.
+ * Ensures that concurrent enrollment creation, transfers, and class-session updates for the same student
+ * serialize against the exact same mutual exclusion boundary.
+ */
+export function getStudentEnrollmentLockKey(studentId: string | ObjectId): string {
+  const idStr = studentId instanceof ObjectId ? studentId.toString() : String(studentId).trim();
+  return `lock:student:enrollment:${idStr}`;
 }
 
 export async function createEnrollment(
@@ -232,139 +289,159 @@ export async function createEnrollment(
     throw new EnrollmentServiceError("INVALID_INPUT", "studentId, academicYear, classification, and grade are required");
   }
 
-  const studentExists = await database.collection<Student>("students").findOne({ _id: studentId });
-  if (!studentExists) {
-    throw new EnrollmentServiceError("STUDENT_NOT_FOUND", "Student not found");
-  }
-
-  // Validate classSessionId if provided
-  let resolvedClassSessionId: ObjectId | undefined = undefined;
-  let resolvedClassSessionName = input.classSessionName;
-
-  if (input.classSessionId) {
-    resolvedClassSessionId = toObjectId(input.classSessionId, "classSessionId");
-    const classSession = await database.collection("class_sessions").findOne({
-      _id: resolvedClassSessionId,
-    });
-
-    if (!classSession) {
-      throw new EnrollmentServiceError("INVALID_INPUT", "Class session not found");
-    }
-    if (String(classSession.academicYear) !== String(academicYear)) {
-      throw new EnrollmentServiceError(
-        "INVALID_INPUT",
-        `Class session belongs to academic year ${classSession.academicYear}, but enrollment is for ${academicYear}`,
-      );
-    }
-    if (classSession.isActive === false) {
-      throw new EnrollmentServiceError("INVALID_INPUT", "Selected class session is inactive");
+  const lockKey = getStudentEnrollmentLockKey(studentId);
+  return withLock(lockKey, async () => {
+    const studentExists = await database.collection<Student>("students").findOne({ _id: studentId });
+    if (!studentExists) {
+      throw new EnrollmentServiceError("STUDENT_NOT_FOUND", "Student not found");
     }
 
-    if (!isGradeOfferedBySession(classSession.grades, grade)) {
-      throw new EnrollmentServiceError(
-        "INVALID_INPUT",
-        `Grade '${grade}' is not offered by class session '${classSession.name}'`,
-      );
-    }
+    // Validate classSessionId if provided
+    let resolvedClassSessionId: ObjectId | undefined = undefined;
+    let resolvedClassSessionName = input.classSessionName;
 
-    // Capacity enforcement (Requirement 9)
-    if (typeof classSession.capacity === "number" && classSession.capacity > 0) {
-      const activeCount = await getSessionActiveEnrollmentCount(resolvedClassSessionId, academicYear, database);
-      if (activeCount >= classSession.capacity && !input.allowCapacityOverride) {
+    if (input.classSessionId) {
+      resolvedClassSessionId = toObjectId(input.classSessionId, "classSessionId");
+      const classSession = await database.collection("class_sessions").findOne({
+        _id: resolvedClassSessionId,
+      });
+
+      if (!classSession) {
+        throw new EnrollmentServiceError("INVALID_INPUT", "Class session not found");
+      }
+      if (String(classSession.academicYear) !== String(academicYear)) {
         throw new EnrollmentServiceError(
-          "CAPACITY_EXCEEDED",
-          `Class session '${classSession.name}' is at full capacity (${activeCount}/${classSession.capacity})`,
+          "INVALID_INPUT",
+          `Class session belongs to academic year ${classSession.academicYear}, but enrollment is for ${academicYear}`,
         );
       }
+      if (classSession.isActive === false) {
+        throw new EnrollmentServiceError("INVALID_INPUT", "Selected class session is inactive");
+      }
+
+      if (!isGradeOfferedBySession(classSession.grades, grade)) {
+        throw new EnrollmentServiceError(
+          "INVALID_INPUT",
+          `Grade '${grade}' is not offered by class session '${classSession.name}'`,
+        );
+      }
+
+      // Capacity enforcement (Requirement 9)
+      if (typeof classSession.capacity === "number" && classSession.capacity > 0) {
+        const activeCount = await getSessionActiveEnrollmentCount(resolvedClassSessionId, academicYear, database);
+        if (activeCount >= classSession.capacity && !input.allowCapacityOverride) {
+          throw new EnrollmentServiceError(
+            "CAPACITY_EXCEEDED",
+            `Class session '${classSession.name}' is at full capacity (${activeCount}/${classSession.capacity})`,
+          );
+        }
+      }
+
+      resolvedClassSessionName = classSession.nameAmharic || classSession.name;
     }
 
-    resolvedClassSessionName = classSession.nameAmharic || classSession.name;
-  }
-
-  // Academic year lifecycle validation (Requirement 6)
-  const lifecycle = getAcademicYearLifecycle(academicYear);
-  if (lifecycle.status === "past") {
-    throw new EnrollmentServiceError(
-      "LIFECYCLE_PROTECTED",
-      "Past academic years are historical and cannot receive new enrollments.",
-    );
-  }
-  if (lifecycle.status === "upcoming") {
-    throw new EnrollmentServiceError(
-      "LIFECYCLE_PROTECTED",
-      "Upcoming academic years cannot receive enrollments until they become current.",
-    );
-  }
-
-  const duplicate = await database.collection<Enrollment>("enrollments").findOne({
-    studentId,
-    academicYear,
-    classification,
-    grade,
-    isCurrent: true,
-    status: { $in: ["active", "completed", "repeated"] },
-  });
-
-  if (duplicate) {
-    throw new EnrollmentServiceError(
-      "DUPLICATE_ACTIVE_ENROLLMENT",
-      "An active enrollment already exists for this academic participation",
-    );
-  }
-
-  const section = normalizeSection(input.section);
-  const now = new Date();
-  const generatedUniqueId = await generateUniqueIdForEnrollment(database, academicYear, grade, classification);
-
-  const record: Enrollment = {
-    studentId,
-    academicYear,
-    classification,
-    programCode: input.programCode,
-    grade,
-    gradeNumber: input.gradeNumber ?? (Number.isFinite(Number(getGradeNumber(grade))) ? Number(getGradeNumber(grade)) : undefined),
-    section,
-    classSessionId: resolvedClassSessionId,
-    classSessionName: resolvedClassSessionName,
-    uniqueId: generatedUniqueId,
-    status: input.status ?? "active",
-    isCurrent: input.isCurrent ?? true,
-    previousEnrollmentId: input.previousEnrollmentId ? toObjectId(input.previousEnrollmentId, "previousEnrollmentId") : undefined,
-    promotionDecisionId: input.promotionDecisionId ? toObjectId(input.promotionDecisionId, "promotionDecisionId") : undefined,
-    qrCode: input.qrCode,
-    startDate: normalizeDate(input.startDate),
-    endDate: normalizeDate(input.endDate),
-    createdAt: now,
-    updatedAt: now,
-  };
-
-  try {
-    const result = await database.collection<Enrollment>("enrollments").insertOne(record);
-
-    // If current enrollment, synchronize student record to preserve class/session alignment
-    if (record.isCurrent) {
-      await database.collection<Student>("students").updateOne(
-        { _id: studentId },
-        {
-          $set: {
-            Academic_Year: record.academicYear,
-            Grade: record.grade,
-            Classification: record.classification,
-            classSessionId: record.classSessionId,
-            classSessionName: record.classSessionName,
-            updatedAt: now,
-          },
-        },
+    // Academic year lifecycle validation (Requirement 6)
+    const lifecycle = getAcademicYearLifecycle(academicYear);
+    if (lifecycle.status === "past") {
+      throw new EnrollmentServiceError(
+        "LIFECYCLE_PROTECTED",
+        "Past academic years are historical and cannot receive new enrollments.",
+      );
+    }
+    if (lifecycle.status === "upcoming") {
+      throw new EnrollmentServiceError(
+        "LIFECYCLE_PROTECTED",
+        "Upcoming academic years cannot receive enrollments until they become current.",
       );
     }
 
-    return { ...record, _id: result.insertedId };
-  } catch (error) {
-    if (error instanceof Error && "code" in error && (error as { code?: number }).code === 11000) {
-      throw new EnrollmentServiceError("UNIQUE_ID_COLLISION", "Enrollment unique ID collision detected");
+    let duplicate = await database.collection<Enrollment>("enrollments").findOne({
+      studentId,
+      academicYear,
+      classification,
+      isCurrent: true,
+      status: { $in: ["active", "completed", "repeated"] },
+    });
+
+    if (!duplicate) {
+      duplicate = await database.collection<Enrollment>("enrollments").findOne({
+        studentId: studentId.toString() as any,
+        academicYear,
+        classification,
+        isCurrent: true,
+        status: { $in: ["active", "completed", "repeated"] },
+      });
     }
-    throw error;
-  }
+
+    if (duplicate) {
+      throw new EnrollmentServiceError(
+        "DUPLICATE_ACTIVE_ENROLLMENT",
+        "An active enrollment already exists for this academic participation",
+      );
+    }
+
+    const section = normalizeSection(input.section);
+    const now = new Date();
+    const generatedUniqueId = await generateUniqueIdForEnrollment(database, academicYear, grade, classification);
+    const ambiguous = isAmbiguousGradeStream(grade);
+
+    const record: Enrollment = {
+      studentId,
+      academicYear,
+      classification,
+      programCode: input.programCode,
+      grade,
+      gradeNumber: input.gradeNumber ?? (Number.isFinite(Number(getGradeNumber(grade))) ? Number(getGradeNumber(grade)) : undefined),
+      section,
+      classSessionId: resolvedClassSessionId,
+      classSessionName: resolvedClassSessionName,
+      uniqueId: generatedUniqueId,
+      status: input.status ?? "active",
+      isCurrent: input.isCurrent ?? true,
+      previousEnrollmentId: input.previousEnrollmentId ? toObjectId(input.previousEnrollmentId, "previousEnrollmentId") : undefined,
+      promotionDecisionId: input.promotionDecisionId ? toObjectId(input.promotionDecisionId, "promotionDecisionId") : undefined,
+      qrCode: input.qrCode,
+      startDate: normalizeDate(input.startDate),
+      endDate: normalizeDate(input.endDate),
+      ambiguousGrade: ambiguous,
+      requiresStreamResolution: ambiguous && !resolvedClassSessionId,
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    let insertedId: ObjectId | null = null;
+    try {
+      const result = await database.collection<Enrollment>("enrollments").insertOne(record);
+      insertedId = result.insertedId;
+
+      // If current enrollment, synchronize student record to preserve class/session alignment
+      if (record.isCurrent) {
+        await database.collection<Student>("students").updateOne(
+          { _id: studentId },
+          {
+            $set: {
+              Academic_Year: record.academicYear,
+              Grade: record.grade,
+              Classification: record.classification,
+              classSessionId: record.classSessionId,
+              classSessionName: record.classSessionName,
+              updatedAt: now,
+            },
+          },
+        );
+      }
+
+      return { ...record, _id: result.insertedId };
+    } catch (error) {
+      if (insertedId) {
+        await database.collection<Enrollment>("enrollments").deleteOne({ _id: insertedId }).catch(() => {});
+      }
+      if (error instanceof Error && "code" in error && (error as { code?: number }).code === 11000) {
+        throw new EnrollmentServiceError("UNIQUE_ID_COLLISION", "Enrollment unique ID collision detected");
+      }
+      throw error;
+    }
+  });
 }
 
 export async function updateEnrollmentClassSession(
@@ -402,79 +479,45 @@ export async function updateEnrollmentClassSession(
     );
   }
 
-  const session = await database.collection("class_sessions").findOne({ _id: newCsId });
-  if (!session) {
-    throw new EnrollmentServiceError("INVALID_INPUT", "Target class session not found");
-  }
-  if (String(session.academicYear) !== String(existing.academicYear)) {
-    throw new EnrollmentServiceError(
-      "INVALID_INPUT",
-      `Target class session belongs to academic year ${session.academicYear}, but enrollment is for ${existing.academicYear}`,
-    );
-  }
-  if (session.isActive === false) {
-    throw new EnrollmentServiceError("INVALID_INPUT", "Target class session is inactive");
-  }
-
-  if (!isGradeOfferedBySession(session.grades, existing.grade)) {
-    throw new EnrollmentServiceError(
-      "INVALID_INPUT",
-      `Grade '${existing.grade}' is not offered by class session '${session.name}'`,
-    );
-  }
-
-  // Capacity check
-  if (typeof session.capacity === "number" && session.capacity > 0) {
-    const activeCount = await getSessionActiveEnrollmentCount(newCsId, session.academicYear, database);
-    if (activeCount >= session.capacity && !allowCapacityOverride) {
+  const lockKey = getStudentEnrollmentLockKey(existing.studentId);
+  return withLock(lockKey, async () => {
+    const session = await database.collection("class_sessions").findOne({ _id: newCsId });
+    if (!session) {
+      throw new EnrollmentServiceError("INVALID_INPUT", "Target class session not found");
+    }
+    if (String(session.academicYear) !== String(existing.academicYear)) {
       throw new EnrollmentServiceError(
-        "CAPACITY_EXCEEDED",
-        `Target class session '${session.name}' is at full capacity (${activeCount}/${session.capacity})`,
+        "INVALID_INPUT",
+        `Target class session belongs to academic year ${session.academicYear}, but enrollment is for ${existing.academicYear}`,
       );
     }
-  }
+    if (session.isActive === false) {
+      throw new EnrollmentServiceError("INVALID_INPUT", "Target class session is inactive");
+    }
 
-  const now = new Date();
-  const sessionName = session.nameAmharic || session.name;
+    if (!isGradeOfferedBySession(session.grades, existing.grade)) {
+      throw new EnrollmentServiceError(
+        "INVALID_INPUT",
+        `Grade '${existing.grade}' is not offered by class session '${session.name}'`,
+      );
+    }
 
-  const result = await database.collection<Enrollment>("enrollments").findOneAndUpdate(
-    { _id: id },
-    {
-      $set: {
-        classSessionId: newCsId,
-        classSessionName: sessionName,
-        updatedAt: now,
-      },
-    },
-    { returnDocument: "after" },
-  );
+    // Capacity check
+    if (typeof session.capacity === "number" && session.capacity > 0) {
+      const activeCount = await getSessionActiveEnrollmentCount(newCsId, session.academicYear, database);
+      if (activeCount >= session.capacity && !allowCapacityOverride) {
+        throw new EnrollmentServiceError(
+          "CAPACITY_EXCEEDED",
+          `Target class session '${session.name}' is at full capacity (${activeCount}/${session.capacity})`,
+        );
+      }
+    }
 
-  if (!result) {
-    throw new EnrollmentServiceError("ENROLLMENT_NOT_FOUND", "Enrollment not found during update");
-  }
+    const now = new Date();
+    const sessionName = session.nameAmharic || session.name;
 
-  // Audit log the class session mutation
-  if (user) {
-    const { logAudit } = await import("./auditLog");
-    await logAudit(
-      {
-        action: "update",
-        collection: "enrollments",
-        documentId: id.toString(),
-        userId: user.id || "system",
-        userEmail: user.email || "system",
-        userRole: user.role || "Admin",
-        summary: `Updated class session to "${sessionName}" for student ${existing.studentId} in ${existing.academicYear}`,
-        changedFields: ["classSessionId", "classSessionName"],
-      },
-      database,
-    );
-  }
-
-  // If this is the current active enrollment, keep student record synchronized
-  if (existing.isCurrent) {
-    await database.collection<Student>("students").updateOne(
-      { _id: existing.studentId },
+    const result = await database.collection<Enrollment>("enrollments").findOneAndUpdate(
+      { _id: id },
       {
         $set: {
           classSessionId: newCsId,
@@ -482,10 +525,47 @@ export async function updateEnrollmentClassSession(
           updatedAt: now,
         },
       },
+      { returnDocument: "after" },
     );
-  }
 
-  return result;
+    if (!result) {
+      throw new EnrollmentServiceError("ENROLLMENT_NOT_FOUND", "Enrollment not found during update");
+    }
+
+    // Audit log the class session mutation
+    if (user) {
+      const { logAudit } = await import("./auditLog");
+      await logAudit(
+        {
+          action: "update",
+          collection: "enrollments",
+          documentId: id.toString(),
+          userId: user.id || "system",
+          userEmail: user.email || "system",
+          userRole: user.role || "Admin",
+          summary: `Updated class session to "${sessionName}" for student ${existing.studentId} in ${existing.academicYear}`,
+          changedFields: ["classSessionId", "classSessionName"],
+        },
+        database,
+      );
+    }
+
+    // If this is the current active enrollment, keep student record synchronized
+    if (existing.isCurrent) {
+      await database.collection<Student>("students").updateOne(
+        { _id: existing.studentId },
+        {
+          $set: {
+            classSessionId: newCsId,
+            classSessionName: sessionName,
+            updatedAt: now,
+          },
+        },
+      );
+    }
+
+    return result;
+  });
 }
 
 export interface TransferClassSessionInput {
@@ -516,190 +596,242 @@ export async function transferClassSession(
   const studentId = toObjectId(input.studentId, "studentId");
   const targetSessionId = toObjectId(input.targetClassSessionId, "targetClassSessionId");
 
-  // Permission check if user provided
-  if (user?.role) {
-    const { canAccess } = await import("./rbac");
-    if (!canAccess(user.role, "enrollment:write")) {
-      throw new EnrollmentServiceError("UNAUTHORIZED", "You do not have permission to transfer student class sessions.");
+  const lockKey = getStudentEnrollmentLockKey(studentId);
+  return withLock(lockKey, async () => {
+    // Permission check if user provided
+    if (user?.role) {
+      const { canAccess } = await import("./rbac");
+      if (!canAccess(user.role, "enrollment:write")) {
+        throw new EnrollmentServiceError("UNAUTHORIZED", "You do not have permission to transfer student class sessions.");
+      }
     }
-  }
 
-  const student = await database.collection<Student>("students").findOne({ _id: studentId });
-  if (!student) {
-    throw new EnrollmentServiceError("STUDENT_NOT_FOUND", "Student not found");
-  }
+    const student = await database.collection<Student>("students").findOne({ _id: studentId });
+    if (!student) {
+      throw new EnrollmentServiceError("STUDENT_NOT_FOUND", "Student not found");
+    }
 
-  // Find the active enrollment to transfer from
-  let currentEnrollment: Enrollment | null = null;
-  if (input.currentEnrollmentId) {
-    currentEnrollment = await database.collection<Enrollment>("enrollments").findOne({
-      _id: toObjectId(input.currentEnrollmentId, "currentEnrollmentId"),
-      studentId,
-    });
-  } else {
-    currentEnrollment = await database.collection<Enrollment>("enrollments").findOne({
-      studentId,
-      isCurrent: true,
-      status: { $in: ["active", "Active" as any] },
-    });
-  }
+    // Find the active enrollment to transfer from
+    let currentEnrollment: Enrollment | null = null;
+    if (input.currentEnrollmentId) {
+      currentEnrollment = await database.collection<Enrollment>("enrollments").findOne({
+        _id: toObjectId(input.currentEnrollmentId, "currentEnrollmentId"),
+        studentId,
+      });
+    } else {
+      currentEnrollment = await database.collection<Enrollment>("enrollments").findOne({
+        studentId,
+        isCurrent: true,
+        status: { $in: ["active", "Active" as any] },
+      });
+    }
 
-  if (!currentEnrollment) {
-    throw new EnrollmentServiceError("ENROLLMENT_NOT_FOUND", "No active enrollment found for transfer");
-  }
+    if (!currentEnrollment) {
+      throw new EnrollmentServiceError("ENROLLMENT_NOT_FOUND", "No active enrollment found for transfer");
+    }
 
-  // Academic year lifecycle protection: past years cannot be modified
-  const lifecycle = getAcademicYearLifecycle(currentEnrollment.academicYear);
-  if (lifecycle.status === "past") {
-    throw new EnrollmentServiceError(
-      "LIFECYCLE_PROTECTED",
-      "Past academic years are historical and cannot be modified.",
-    );
-  }
-
-  // Validate target class session
-  const targetSession = await database.collection("class_sessions").findOne({
-    _id: targetSessionId,
-  });
-
-  if (!targetSession) {
-    throw new EnrollmentServiceError("INVALID_INPUT", "Target class session not found");
-  }
-
-  if (targetSession.isActive === false) {
-    throw new EnrollmentServiceError("INVALID_INPUT", "Target class session is inactive");
-  }
-
-  if (String(targetSession.academicYear) !== String(currentEnrollment.academicYear)) {
-    throw new EnrollmentServiceError(
-      "INVALID_INPUT",
-      `Target class session belongs to academic year ${targetSession.academicYear}, but enrollment is for ${currentEnrollment.academicYear}`,
-    );
-  }
-
-  // Target grade validation (support Grade 7 explicit session mapping)
-  const targetGrade = String(input.targetGrade || currentEnrollment.grade).trim();
-  if (!isGradeOfferedBySession(targetSession.grades, targetGrade)) {
-    throw new EnrollmentServiceError(
-      "INVALID_INPUT",
-      `Grade '${targetGrade}' is not offered by target class session '${targetSession.name}'`,
-    );
-  }
-
-  // Capacity check
-  if (typeof targetSession.capacity === "number" && targetSession.capacity > 0) {
-    const activeCount = await getSessionActiveEnrollmentCount(targetSessionId, targetSession.academicYear, database);
-    if (activeCount >= targetSession.capacity && !input.allowCapacityOverride) {
+    // Academic year lifecycle protection: past years cannot be modified
+    const lifecycle = getAcademicYearLifecycle(currentEnrollment.academicYear);
+    if (lifecycle.status === "past") {
       throw new EnrollmentServiceError(
-        "CAPACITY_EXCEEDED",
-        `Target class session '${targetSession.name}' is at full capacity (${activeCount}/${targetSession.capacity})`,
+        "LIFECYCLE_PROTECTED",
+        "Past academic years are historical and cannot be modified.",
       );
     }
-  }
 
-  const now = new Date();
-  const effectiveDate = normalizeDate(input.effectiveDate) || now;
-  const targetSessionName = targetSession.nameAmharic || targetSession.name;
-  const previousSessionName = currentEnrollment.classSessionName || "Unassigned";
+    // Validate target class session
+    const targetSession = await database.collection("class_sessions").findOne({
+      _id: targetSessionId,
+    });
 
-  // 1. Close current enrollment record without destroying history
-  await database.collection<Enrollment>("enrollments").updateOne(
-    { _id: currentEnrollment._id },
-    {
-      $set: {
-        status: "transferred",
-        endDate: effectiveDate,
-        isCurrent: false,
-        updatedAt: now,
-      },
-    },
-  );
+    if (!targetSession) {
+      throw new EnrollmentServiceError("INVALID_INPUT", "Target class session not found");
+    }
 
-  // 2. Generate unique ID for new enrollment
-  const newUniqueId = await generateUniqueIdForEnrollment(
-    database,
-    currentEnrollment.academicYear,
-    targetGrade,
-    currentEnrollment.classification,
-  );
+    if (targetSession.isActive === false) {
+      throw new EnrollmentServiceError("INVALID_INPUT", "Target class session is inactive");
+    }
 
-  // 3. Create new active enrollment
-  const newEnrollmentRecord: Enrollment = {
-    studentId,
-    academicYear: currentEnrollment.academicYear,
-    classification: currentEnrollment.classification,
-    programCode: currentEnrollment.programCode,
-    grade: targetGrade,
-    gradeNumber: getGradeNumber(targetGrade),
-    section: currentEnrollment.section,
-    classSessionId: targetSessionId,
-    classSessionName: targetSessionName,
-    uniqueId: newUniqueId,
-    status: "active",
-    isCurrent: true,
-    previousEnrollmentId: currentEnrollment._id,
-    startDate: effectiveDate,
-    createdAt: now,
-    updatedAt: now,
-  };
+    if (String(targetSession.academicYear) !== String(currentEnrollment.academicYear)) {
+      throw new EnrollmentServiceError(
+        "INVALID_INPUT",
+        `Target class session belongs to academic year ${targetSession.academicYear}, but enrollment is for ${currentEnrollment.academicYear}`,
+      );
+    }
 
-  const insertRes = await database.collection<Enrollment>("enrollments").insertOne(newEnrollmentRecord);
+    // Target grade validation (support Grade 7 explicit session mapping)
+    const targetGrade = String(input.targetGrade || currentEnrollment.grade).trim();
+    if (!isGradeOfferedBySession(targetSession.grades, targetGrade)) {
+      throw new EnrollmentServiceError(
+        "INVALID_INPUT",
+        `Grade '${targetGrade}' is not offered by target class session '${targetSession.name}'`,
+      );
+    }
 
-  // 4. Synchronize Student active placement
-  await database.collection<Student>("students").updateOne(
-    { _id: studentId },
-    {
-      $set: {
+    // Capacity check
+    if (typeof targetSession.capacity === "number" && targetSession.capacity > 0) {
+      const activeCount = await getSessionActiveEnrollmentCount(targetSessionId, targetSession.academicYear, database);
+      if (activeCount >= targetSession.capacity && !input.allowCapacityOverride) {
+        throw new EnrollmentServiceError(
+          "CAPACITY_EXCEEDED",
+          `Target class session '${targetSession.name}' is at full capacity (${activeCount}/${targetSession.capacity})`,
+        );
+      }
+    }
+
+    const now = new Date();
+    const effectiveDate = normalizeDate(input.effectiveDate) || now;
+    const targetSessionName = targetSession.nameAmharic || targetSession.name;
+    const previousSessionName = currentEnrollment.classSessionName || "Unassigned";
+
+    // Track original state for compensating rollback
+    const origPreviousStatus = currentEnrollment.status;
+    const origPreviousIsCurrent = currentEnrollment.isCurrent;
+    const origPreviousEndDate = currentEnrollment.endDate;
+    const origStudentClassSessionId = student.classSessionId;
+    const origStudentClassSessionName = student.classSessionName;
+    const origStudentGrade = student.Grade;
+
+    let previousClosed = false;
+    let insertedNewId: ObjectId | null = null;
+    let studentUpdated = false;
+
+    try {
+      // 1. Close current enrollment record without destroying history
+      await database.collection<Enrollment>("enrollments").updateOne(
+        { _id: currentEnrollment._id },
+        {
+          $set: {
+            status: "transferred",
+            endDate: effectiveDate,
+            isCurrent: false,
+            updatedAt: now,
+          },
+        },
+      );
+      previousClosed = true;
+
+      // 2. Generate unique ID for new enrollment
+      const newUniqueId = await generateUniqueIdForEnrollment(
+        database,
+        currentEnrollment.academicYear,
+        targetGrade,
+        currentEnrollment.classification,
+      );
+
+      // 3. Create new active enrollment
+      const newEnrollmentRecord: Enrollment = {
+        studentId,
+        academicYear: currentEnrollment.academicYear,
+        classification: currentEnrollment.classification,
+        programCode: currentEnrollment.programCode,
+        grade: targetGrade,
+        gradeNumber: getGradeNumber(targetGrade),
+        section: currentEnrollment.section,
         classSessionId: targetSessionId,
         classSessionName: targetSessionName,
-        Grade: targetGrade,
+        uniqueId: newUniqueId,
+        status: "active",
+        isCurrent: true,
+        previousEnrollmentId: currentEnrollment._id,
+        startDate: effectiveDate,
+        createdAt: now,
         updatedAt: now,
-      },
-    },
-  );
+      };
 
-  // 5. Create audit trail (Requirement 5)
-  const { logAudit } = await import("./auditLog");
-  await logAudit(
-    {
-      action: "update",
-      collection: "enrollments",
-      documentId: insertRes.insertedId.toString(),
-      userId: user?.id || (user as any)?.userId || "system",
-      userEmail: user?.email || (user as any)?.username || "system",
-      userRole: user?.role || "Admin",
-      summary: `Transferred student "${student.First_Name} ${student.Father_Name}" from "${previousSessionName}" to "${targetSessionName}" (${targetSession.dayOfWeek}) for ${currentEnrollment.academicYear} EC. Reason: ${input.reason || "N/A"}`,
-      changedFields: ["classSessionId", "classSessionName", "grade", "status"],
-      studentId,
-      academicYear: currentEnrollment.academicYear,
-      previousClassSessionId: currentEnrollment.classSessionId,
-      newClassSessionId: targetSessionId,
-      previousClassSessionName: previousSessionName,
-      newClassSessionName: targetSessionName,
-      previousGrade: currentEnrollment.grade,
-      newGrade: targetGrade,
-      previousEnrollmentId: currentEnrollment._id,
-      newEnrollmentId: insertRes.insertedId,
-      changedBy: user?.id || (user as any)?.userId || "system",
-      changedByRole: user?.role || "Admin",
-      reason: input.reason || undefined,
-    } as any,
-    database,
-  );
+      const insertRes = await database.collection<Enrollment>("enrollments").insertOne(newEnrollmentRecord);
+      insertedNewId = insertRes.insertedId;
 
-  return {
-    previousEnrollment: {
-      ...currentEnrollment,
-      status: "transferred",
-      endDate: effectiveDate,
-      isCurrent: false,
-      updatedAt: now,
-    },
-    newEnrollment: {
-      ...newEnrollmentRecord,
-      _id: insertRes.insertedId,
-    },
-  };
+      // 4. Synchronize Student active placement
+      await database.collection<Student>("students").updateOne(
+        { _id: studentId },
+        {
+          $set: {
+            classSessionId: targetSessionId,
+            classSessionName: targetSessionName,
+            Grade: targetGrade,
+            updatedAt: now,
+          },
+        },
+      );
+      studentUpdated = true;
+
+      // 5. Create audit trail (Requirement 5)
+      const { logAudit } = await import("./auditLog");
+      await logAudit(
+        {
+          action: "update",
+          collection: "enrollments",
+          documentId: insertRes.insertedId.toString(),
+          userId: user?.id || (user as any)?.userId || "system",
+          userEmail: user?.email || (user as any)?.username || "system",
+          userRole: user?.role || "Admin",
+          summary: `Transferred student "${student.First_Name} ${student.Father_Name}" from "${previousSessionName}" to "${targetSessionName}" (${targetSession.dayOfWeek}) for ${currentEnrollment.academicYear} EC. Reason: ${input.reason || "N/A"}`,
+          changedFields: ["classSessionId", "classSessionName", "grade", "status"],
+          studentId,
+          academicYear: currentEnrollment.academicYear,
+          previousClassSessionId: currentEnrollment.classSessionId,
+          newClassSessionId: targetSessionId,
+          previousClassSessionName: previousSessionName,
+          newClassSessionName: targetSessionName,
+          previousGrade: currentEnrollment.grade,
+          newGrade: targetGrade,
+          previousEnrollmentId: currentEnrollment._id,
+          newEnrollmentId: insertRes.insertedId,
+          changedBy: user?.id || (user as any)?.userId || "system",
+          changedByRole: user?.role || "Admin",
+          reason: input.reason || undefined,
+        } as any,
+        database,
+      );
+
+      return {
+        previousEnrollment: {
+          ...currentEnrollment,
+          status: "transferred",
+          endDate: effectiveDate,
+          isCurrent: false,
+          updatedAt: now,
+        },
+        newEnrollment: {
+          ...newEnrollmentRecord,
+          _id: insertRes.insertedId,
+        },
+      };
+    } catch (err) {
+      // Compensating rollback: restore previous active enrollment and student state if anything fails
+      if (studentUpdated) {
+        await database.collection<Student>("students").updateOne(
+          { _id: studentId },
+          {
+            $set: {
+              classSessionId: origStudentClassSessionId,
+              classSessionName: origStudentClassSessionName,
+              Grade: origStudentGrade,
+              updatedAt: new Date(),
+            },
+          },
+        ).catch(() => {});
+      }
+      if (insertedNewId) {
+        await database.collection<Enrollment>("enrollments").deleteOne({ _id: insertedNewId }).catch(() => {});
+      }
+      if (previousClosed) {
+        await database.collection<Enrollment>("enrollments").updateOne(
+          { _id: currentEnrollment._id },
+          {
+            $set: {
+              status: origPreviousStatus,
+              isCurrent: origPreviousIsCurrent,
+              endDate: origPreviousEndDate,
+              updatedAt: new Date(),
+            },
+          },
+        ).catch(() => {});
+      }
+      throw err;
+    }
+  });
 }
 
 export async function updateEnrollmentSection(
@@ -716,18 +848,21 @@ export async function updateEnrollmentSection(
     throw new EnrollmentServiceError("ENROLLMENT_NOT_FOUND", "Enrollment not found");
   }
 
-  const result = await database.collection<Enrollment>("enrollments").findOneAndUpdate(
-    { _id: id },
-    {
-      $set: {
-        section: normalizedSection,
-        updatedAt: new Date(),
+  const lockKey = getStudentEnrollmentLockKey(existing.studentId);
+  return withLock(lockKey, async () => {
+    const result = await database.collection<Enrollment>("enrollments").findOneAndUpdate(
+      { _id: id },
+      {
+        $set: {
+          section: normalizedSection,
+          updatedAt: new Date(),
+        },
       },
-    },
-    { returnDocument: "after" },
-  );
+      { returnDocument: "after" },
+    );
 
-  return result ?? null;
+    return result ?? null;
+  });
 }
 
 export async function getActiveEnrollments(
@@ -783,24 +918,44 @@ export async function getActiveEnrollmentForCurrentYear(
   const year = currentAcademicYear || String(getCurrentEthiopianYear());
 
   // Prioritize active enrollment in current academic year
-  const activeInCurrentYear = await database.collection<Enrollment>("enrollments").findOne({
+  let activeInCurrentYear = await database.collection<Enrollment>("enrollments").findOne({
     studentId: id,
     academicYear: String(year).trim(),
     isCurrent: { $ne: false },
     status: { $in: ["active", "Active" as any] },
   });
 
+  if (!activeInCurrentYear) {
+    activeInCurrentYear = await database.collection<Enrollment>("enrollments").findOne({
+      studentId: id.toString() as any,
+      academicYear: String(year).trim(),
+      isCurrent: { $ne: false },
+      status: { $in: ["active", "Active" as any] },
+    });
+  }
+
   if (activeInCurrentYear) return activeInCurrentYear;
 
   // Otherwise check if there is an active enrollment marked isCurrent
-  return database.collection<Enrollment>("enrollments").findOne({
+  let currentEnr = await database.collection<Enrollment>("enrollments").findOne({
     studentId: id,
     isCurrent: true,
     status: { $in: ["active", "Active" as any] },
   });
+
+  if (!currentEnr) {
+    currentEnr = await database.collection<Enrollment>("enrollments").findOne({
+      studentId: id.toString() as any,
+      isCurrent: true,
+      status: { $in: ["active", "Active" as any] },
+    });
+  }
+
+  return currentEnr;
 }
 
 export const enrollmentService = {
+  getStudentEnrollmentLockKey,
   createEnrollment,
   transferClassSession,
   getEnrollmentById,
@@ -813,4 +968,5 @@ export const enrollmentService = {
   getActiveEnrollments,
   getEnrollmentsByAcademicYear,
   updateEnrollment,
+  isAmbiguousGradeStream,
 };

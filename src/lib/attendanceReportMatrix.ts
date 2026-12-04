@@ -153,15 +153,19 @@ export function buildAttendanceMatrix(params: {
 
       scheduledCount++;
 
-      const rec = attendance.find(
+      const matchingRecs = attendance.filter(
         (a) => a.studentId === studentId && a.date === col.date,
       );
 
-      if (rec) {
-        if (rec.present) {
+      if (matchingRecs.length > 0) {
+        // Presence priority for multiple/conflicting marks on the same day
+        const hasPresent = matchingRecs.some((r) => r.present);
+        const hasPermission = matchingRecs.some((r) => r.hasPermission);
+
+        if (hasPresent) {
           statuses[col.date] = "present";
           presentCount++;
-        } else if (rec.hasPermission) {
+        } else if (hasPermission) {
           statuses[col.date] = "permission";
           permissionCount++;
         } else {

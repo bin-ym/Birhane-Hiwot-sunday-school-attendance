@@ -36,7 +36,7 @@ export async function loginMobile(
 
   let res: Response;
   try {
-    res = await fetch(`${base}/api/mobile/auth`, {
+    res = await fetch(`${base}/api/v1/mobile/auth`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ email: email.trim(), password }),
@@ -70,11 +70,11 @@ export async function loginMobile(
 export async function fetchStudents(grades: string[]) {
   const params = new URLSearchParams();
   grades.forEach((g) => params.append("grade", g));
-  return apiFetch(`/api/students?${params.toString()}`);
+  return apiFetch(`/api/v1/students?${params.toString()}`);
 }
 
 export async function fetchAttendanceForDate(date: string) {
-  return apiFetch(`/api/attendance?date=${encodeURIComponent(date)}`);
+  return apiFetch(`/api/v1/attendance?date=${encodeURIComponent(date)}`);
 }
 
 export async function submitAttendance(payload: {
@@ -89,7 +89,7 @@ export async function submitAttendance(payload: {
     timestamp: string;
   }>;
 }) {
-  return apiFetch("/api/attendance", {
+  return apiFetch("/api/v1/attendance", {
     method: "POST",
     body: JSON.stringify(payload),
   });
@@ -97,7 +97,7 @@ export async function submitAttendance(payload: {
 
 export async function verifyQrOnline(text: string): Promise<string | null> {
   try {
-    const data = await apiFetch("/api/qr/verify", {
+    const data = await apiFetch("/api/v1/qr/verify", {
       method: "POST",
       body: JSON.stringify({ text }),
     });

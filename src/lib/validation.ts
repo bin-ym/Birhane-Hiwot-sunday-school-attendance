@@ -3,20 +3,37 @@ import { ETHIOPIAN_MONTHS } from "@/lib/utils";
 export function validateAttendanceSubmission(data: unknown): {
   valid: boolean;
   error?: string;
+  code?: string;
 } {
   if (!data || typeof data !== "object" || Array.isArray(data)) {
-    return { valid: false, error: "Invalid request data" };
+    return { valid: false, error: "Invalid request data", code: "INVALID_REQUEST_DATA" };
   }
 
   const payload = data as Record<string, unknown>;
-  const { date, attendance } = payload;
+  const { date, attendance, calendar } = payload;
+
+  if (calendar === undefined || calendar === null || calendar === "") {
+    return {
+      valid: false,
+      error: "calendar is required and must be explicitly specified as 'ethiopian' or 'gregorian'",
+      code: "MISSING_CALENDAR_IDENTIFIER",
+    };
+  }
+
+  if (calendar !== "ethiopian" && calendar !== "gregorian") {
+    return {
+      valid: false,
+      error: `Unsupported calendar "${calendar}". Must be explicitly specified as 'ethiopian' or 'gregorian'`,
+      code: "UNSUPPORTED_CALENDAR",
+    };
+  }
 
   if (typeof date !== "string" || date.trim().length === 0) {
-    return { valid: false, error: "date is required" };
+    return { valid: false, error: "date is required", code: "MISSING_DATE" };
   }
 
   if (!Array.isArray(attendance) || attendance.length === 0) {
-    return { valid: false, error: "attendance must be a non-empty array" };
+    return { valid: false, error: "attendance must be a non-empty array", code: "EMPTY_ATTENDANCE_ARRAY" };
   }
 
   for (let index = 0; index < attendance.length; index += 1) {

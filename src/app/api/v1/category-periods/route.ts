@@ -5,6 +5,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { ObjectId } from "mongodb";
 import { CategoryPeriod } from "@/lib/models";
 import { requireAuth, requireSuperAdmin } from "@/lib/apiAuth";
+import { logAudit } from "@/lib/auditLog";
 
 // GET — fetch all periods (optionally filtered by academicYear)
 export async function GET(req: NextRequest) {
@@ -59,7 +60,7 @@ function validatePeriodDates(
 // POST — create or update period(s) for a classification + academicYear
 // Supports single object (backward-compatible) or an array of periods (atomic batch update)
 export async function POST(req: NextRequest) {
-  const { error } = await requireSuperAdmin(req);
+  const { token, error } = await requireSuperAdmin(req);
   if (error) return error;
 
   try {
@@ -86,6 +87,19 @@ export async function POST(req: NextRequest) {
         },
         { returnDocument: "after" },
       );
+
+      if (token) {
+        logAudit({
+          action: "update",
+          collection: "category_periods",
+          documentId: targetId.toString(),
+          userId: String(token.id || ""),
+          userEmail: String(token.email || ""),
+          userRole: String(token.role || "Super Admin"),
+          summary: `Updated registration period for ${rawBody.classification} (${rawBody.academicYear})`,
+        });
+      }
+
       return NextResponse.json(result, { status: 200 });
     }
 
@@ -151,6 +165,19 @@ export async function POST(req: NextRequest) {
         },
         { upsert: true, returnDocument: "after" },
       );
+
+      if (token && result) {
+        logAudit({
+          action: "update",
+          collection: "category_periods",
+          documentId: result._id ? result._id.toString() : "upsert",
+          userId: String(token.id || ""),
+          userEmail: String(token.email || ""),
+          userRole: String(token.role || "Super Admin"),
+          summary: `Upserted registration period for ${body.classification} (${body.academicYear})`,
+        });
+      }
+
       return NextResponse.json(result, { status: 200 });
     }
 
@@ -181,6 +208,18 @@ export async function POST(req: NextRequest) {
 
     await collection.bulkWrite(operations);
 
+    if (token) {
+      logAudit({
+        action: "update",
+        collection: "category_periods",
+        documentId: `batch-${items.length}`,
+        userId: String(token.id || ""),
+        userEmail: String(token.email || ""),
+        userRole: String(token.role || "Super Admin"),
+        summary: `Batch upserted ${items.length} registration periods`,
+      });
+    }
+
     return NextResponse.json(
       {
         message: `Successfully saved ${items.length} category periods`,
@@ -198,7 +237,7 @@ export async function POST(req: NextRequest) {
 
 // DELETE — delete a registration period by ID
 export async function DELETE(req: NextRequest) {
-  const { error } = await requireSuperAdmin(req);
+  const { token, error } = await requireSuperAdmin(req);
   if (error) return error;
 
   try {
@@ -230,6 +269,18 @@ export async function DELETE(req: NextRequest) {
         { error: "Registration period not found" },
         { status: 404 },
       );
+    }
+
+    if (token) {
+      logAudit({
+        action: "delete",
+        collection: "category_periods",
+        documentId: id,
+        userId: String(token.id || ""),
+        userEmail: String(token.email || ""),
+        userRole: String(token.role || "Super Admin"),
+        summary: `Deleted registration period ${id}`,
+      });
     }
 
     return NextResponse.json(

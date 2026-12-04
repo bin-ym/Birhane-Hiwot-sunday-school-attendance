@@ -2,14 +2,14 @@ import { NextRequest, NextResponse } from "next/server";
 import { ObjectId } from "mongodb";
 import { getDb } from "@/lib/mongodb";
 import { requireAuth, sanitizeError } from "@/lib/apiAuth";
-import { canAccess, normalizeRole } from "@/lib/rbac";
+import { canAccess, normalizeRole, canManageScheduleForDepartment } from "@/lib/rbac";
 import { ScheduleSession, ScheduleStatus } from "@/lib/models";
 import { GRADES, CLASSIFICATION_GRADE_OPTIONS, StudentClassification } from "@/lib/constants";
 import { logAudit } from "@/lib/auditLog";
-
-function timesOverlap(startA: string, endA: string, startB: string, endB: string): boolean {
-  return startA < endB && endA > startB;
-}
+import {
+  validateTimeWindow,
+  detectScheduleConflict,
+} from "@/lib/scheduleService";
 
 export async function GET(req: NextRequest) {
   const { token, error } = await requireAuth(req);
@@ -121,45 +121,56 @@ export async function POST(req: NextRequest) {
       department,
       classification = "All",
       grade,
+      grades: rawGrades,
+      classSessionId,
       section,
       date,
       sundayNumber,
       sundayName,
-      startTime = "08:30",
-      endTime = "11:30",
+      startTime,
+      endTime,
       status = "scheduled",
       topic,
       assignedTeacherId,
       assignedTeacherName,
+      teacherIds: rawTeacherIds,
+      primaryTeacherId: rawPrimaryTeacherId,
       notes,
       declareAllGrades,
     } = body;
 
-    if (!academicYear || !semester || !grade || !date) {
+    // A day can be declared for every grade without passing an explicit grade.
+    const wantsAllGrades = declareAllGrades === true || grade === "All";
+    const validStatuses: ScheduleStatus[] = ["scheduled", "completed", "cancelled"];
+    const normalizedStatus: ScheduleStatus = validStatuses.includes(status)
+      ? (status as ScheduleStatus)
+      : "scheduled";
+    const classificationValue = classification || "All";
+    const sessionStart = startTime ? String(startTime).trim() : "08:30";
+    const sessionEnd = endTime ? String(endTime).trim() : "11:30";
+
+    if (
+      !academicYear ||
+      !semester ||
+      !date ||
+      (!wantsAllGrades && !grade && (!Array.isArray(rawGrades) || rawGrades.length === 0))
+    ) {
       return NextResponse.json(
-        { error: "Missing required fields: academicYear, semester, grade, date" },
+        { error: "Missing required fields: academicYear, semester, date, and a grade (or declareAllGrades)" },
         { status: 400 }
       );
     }
 
-    if (startTime >= endTime) {
-      return NextResponse.json(
-        { error: "Session start time must be before end time" },
-        { status: 400 }
-      );
+    const timeValidation = validateTimeWindow(sessionStart, sessionEnd);
+    if (!timeValidation.valid) {
+      return NextResponse.json({ error: timeValidation.error }, { status: 400 });
     }
 
     // Department boundary enforcement
     const resolvedDepartment = department || "Sunday School";
-    if (role === "Education Admin" && resolvedDepartment !== "Education") {
+    if (!canManageScheduleForDepartment(role, resolvedDepartment)) {
       return NextResponse.json(
-        { error: "Education Admins can only create schedules for the Education department" },
-        { status: 403 }
-      );
-    }
-    if (role === "HR Admin" && resolvedDepartment !== "HR") {
-      return NextResponse.json(
-        { error: "HR Admins can only create schedules for the HR department" },
+        { error: `Forbidden: You cannot manage schedules for the ${resolvedDepartment} department` },
         { status: 403 }
       );
     }
@@ -167,14 +178,16 @@ export async function POST(req: NextRequest) {
     const db = await getDb();
 
     // Check if declaring for ALL grades under this classification
-    if (declareAllGrades || grade === "All") {
+    if (wantsAllGrades) {
       const gradesToApply =
-        classification &&
-        classification !== "All" &&
-        CLASSIFICATION_GRADE_OPTIONS[classification as StudentClassification]
-          ? CLASSIFICATION_GRADE_OPTIONS[classification as StudentClassification].map((g) => g.value)
-          : [...GRADES];
+        grade && grade !== "All"
+          ? [String(grade).trim()]
+          : classificationValue !== "All" &&
+              CLASSIFICATION_GRADE_OPTIONS[classificationValue as StudentClassification]
+            ? CLASSIFICATION_GRADE_OPTIONS[classificationValue as StudentClassification].map((g) => g.value)
+            : [...GRADES];
       let affectedCount = 0;
+      const now = new Date().toISOString();
 
       for (const targetGrade of gradesToApply) {
         const queryFilter: Record<string, unknown> = {
@@ -183,116 +196,148 @@ export async function POST(req: NextRequest) {
           academicYear: String(academicYear).trim(),
         };
 
-        if (classification && classification !== "All") {
-          queryFilter.classification = classification;
+        if (classificationValue !== "All") {
+          queryFilter.classification = classificationValue;
         }
 
-        const existing = await db.collection<ScheduleSession>("schedules").findOne(queryFilter);
+        const existingCount = await db
+          .collection("schedules")
+          .countDocuments(queryFilter);
 
-        if (existing) {
-          await db.collection("schedules").updateOne(
-            { _id: existing._id },
-            {
-              $set: {
-                status: (status as ScheduleStatus) || "scheduled",
-                notes: notes ? String(notes).trim() : existing.notes,
-                topic: topic ? String(topic).trim() : existing.topic,
-                classification,
-                updatedAt: new Date().toISOString(),
-              },
-            }
-          );
+        if (existingCount > 0) {
+          // Only change fields that were explicitly provided. In particular, declaring
+          // "all classifications" must not erase each session's original classification.
+          const update: Record<string, unknown> = {
+            status: normalizedStatus,
+            updatedAt: now,
+          };
+          if (classificationValue !== "All") update.classification = classificationValue;
+          if (notes) update.notes = String(notes).trim();
+          if (topic) update.topic = String(topic).trim();
+          if (sundayName) update.sundayName = String(sundayName).trim();
+          if (startTime) update.startTime = sessionStart;
+          if (endTime) update.endTime = sessionEnd;
+          if (assignedTeacherId) update.assignedTeacherId = String(assignedTeacherId);
+          if (assignedTeacherName) update.assignedTeacherName = String(assignedTeacherName).trim();
+
+          // Update every matching session (there can be one per classification).
+          await db.collection("schedules").updateMany(queryFilter, { $set: update });
+          affectedCount += existingCount;
         } else {
           await db.collection("schedules").insertOne({
             academicYear: String(academicYear).trim(),
             semester: String(semester).trim(),
             department: resolvedDepartment,
-            classification,
+            classification: classificationValue,
             grade: targetGrade,
+            grades: [targetGrade],
             date: String(date).trim(),
             sundayNumber: sundayNumber ? Number(sundayNumber) : undefined,
             sundayName: sundayName ? String(sundayName).trim() : undefined,
-            startTime: String(startTime).trim(),
-            endTime: String(endTime).trim(),
-            status: (status as ScheduleStatus) || "scheduled",
+            startTime: sessionStart,
+            endTime: sessionEnd,
+            status: normalizedStatus,
             topic: topic ? String(topic).trim() : undefined,
             assignedTeacherId: assignedTeacherId ? String(assignedTeacherId) : undefined,
             assignedTeacherName: assignedTeacherName ? String(assignedTeacherName).trim() : undefined,
             assignedSchedulerId: String(token.id || ""),
             assignedSchedulerName: String(token.name || token.email || ""),
             notes: notes ? String(notes).trim() : undefined,
-            createdAt: new Date().toISOString(),
-            updatedAt: new Date().toISOString(),
+            createdAt: now,
+            updatedAt: now,
           });
+          affectedCount++;
         }
-        affectedCount++;
       }
 
       logAudit({
         action: "create",
         collection: "schedules",
-        documentId: `bulk-${date}-${classification}`,
+        documentId: `bulk-${date}-${classificationValue}`,
         userId: String(token.id || ""),
         userEmail: String(token.email || ""),
         userRole: String(token.role || ""),
-        summary: `Declared class status '${status}' for ${classification} across all grades on ${date} (${affectedCount} sessions)`,
+        summary: `Declared class status '${normalizedStatus}' for ${classificationValue} across all grades on ${date} (${affectedCount} sessions)`,
       });
 
       return NextResponse.json(
         {
-          message: `Class status '${status}' applied to all grades for ${classification} on ${date}`,
+          message: `Class status '${normalizedStatus}' applied to all grades for ${classificationValue} on ${date}`,
           affectedCount,
         },
         { status: 201 }
       );
     }
 
-    // Single grade schedule session
-    // Duplicate/conflict check: same grade, section, date, compatible classification, non-cancelled
-    const existingSessionsOnDate = await db
-      .collection<ScheduleSession>("schedules")
-      .find({
-        date,
-        grade,
-        status: { $ne: "cancelled" },
-        ...(section ? { section } : {}),
-        $or: [
-          { classification },
-          { classification: "All" },
-          { classification: { $exists: false } },
-        ],
-      })
-      .toArray();
+    // Single / joint grade schedule session
+    const effectiveGrades = Array.isArray(rawGrades) && rawGrades.length > 0
+      ? rawGrades.map((g: string) => String(g).trim()).filter(Boolean)
+      : grade ? [String(grade).trim()] : [];
+    const effectivePrimaryGrade = effectiveGrades.length > 0 ? effectiveGrades[0] : String(grade || "").trim();
 
-    if (existingSessionsOnDate.length > 0 && status !== "cancelled") {
-      for (const existing of existingSessionsOnDate) {
-        if (timesOverlap(startTime, endTime, existing.startTime, existing.endTime)) {
-          return NextResponse.json(
-            {
-              error: `Schedule conflict: ${grade} already has a session on ${date} (${existing.startTime} - ${existing.endTime}) overlapping with this time slot.`,
-            },
-            { status: 409 }
-          );
-        }
+    // Teacher normalization
+    const teacherIdList: string[] = [];
+    const seenTeachers = new Set<string>();
+    const inputTeachers = Array.isArray(rawTeacherIds) && rawTeacherIds.length > 0
+      ? rawTeacherIds
+      : assignedTeacherId ? [assignedTeacherId] : [];
+    for (const tid of inputTeachers) {
+      const trimmed = String(tid || "").trim();
+      if (trimmed && !seenTeachers.has(trimmed)) {
+        seenTeachers.add(trimmed);
+        teacherIdList.push(trimmed);
       }
+    }
+    let effectivePrimaryTeacher = rawPrimaryTeacherId ? String(rawPrimaryTeacherId).trim() : undefined;
+    if (effectivePrimaryTeacher && !seenTeachers.has(effectivePrimaryTeacher)) {
+      teacherIdList.push(effectivePrimaryTeacher);
+      seenTeachers.add(effectivePrimaryTeacher);
+    }
+    if (!effectivePrimaryTeacher && teacherIdList.length > 0) {
+      effectivePrimaryTeacher = teacherIdList[0];
+    }
+
+    // Conflict detection
+    const conflict = await detectScheduleConflict(
+      {
+        date: String(date).trim(),
+        startTime: sessionStart,
+        endTime: sessionEnd,
+        grade: effectivePrimaryGrade,
+        grades: effectiveGrades,
+        teacherIds: teacherIdList,
+        primaryTeacherId: effectivePrimaryTeacher,
+        assignedTeacherId: effectivePrimaryTeacher || (assignedTeacherId ? String(assignedTeacherId) : undefined),
+        classSessionId: classSessionId ? String(classSessionId) : undefined,
+        status: normalizedStatus,
+      },
+      db,
+    );
+
+    if (conflict.hasConflict) {
+      return NextResponse.json({ error: conflict.message }, { status: 409 });
     }
 
     const newSession: ScheduleSession = {
       academicYear: String(academicYear).trim(),
       semester: String(semester).trim(),
       department: resolvedDepartment,
-      classification,
-      grade: String(grade).trim(),
+      classification: classificationValue,
+      grade: effectivePrimaryGrade,
+      grades: effectiveGrades,
+      classSessionId: classSessionId ? String(classSessionId).trim() : undefined,
       section: section ? String(section).trim() : undefined,
       date: String(date).trim(),
       sundayNumber: sundayNumber ? Number(sundayNumber) : undefined,
       sundayName: sundayName ? String(sundayName).trim() : undefined,
-      startTime: String(startTime).trim(),
-      endTime: String(endTime).trim(),
-      status: (status as ScheduleStatus) || "scheduled",
+      startTime: sessionStart,
+      endTime: sessionEnd,
+      status: normalizedStatus,
       topic: topic ? String(topic).trim() : undefined,
-      assignedTeacherId: assignedTeacherId ? String(assignedTeacherId) : undefined,
+      assignedTeacherId: effectivePrimaryTeacher || (assignedTeacherId ? String(assignedTeacherId) : undefined),
       assignedTeacherName: assignedTeacherName ? String(assignedTeacherName).trim() : undefined,
+      teacherIds: teacherIdList,
+      primaryTeacherId: effectivePrimaryTeacher,
       assignedSchedulerId: String(token.id || ""),
       assignedSchedulerName: String(token.name || token.email || ""),
       notes: notes ? String(notes).trim() : undefined,
@@ -309,7 +354,7 @@ export async function POST(req: NextRequest) {
       userId: String(token.id || ""),
       userEmail: String(token.email || ""),
       userRole: String(token.role || ""),
-      summary: `Created schedule session (${status}) for ${grade} (${classification}) on ${date} in ${resolvedDepartment}`,
+      summary: `Created schedule session (${normalizedStatus}) for ${effectivePrimaryGrade} (${classificationValue}) on ${date} in ${resolvedDepartment}`,
     });
 
     return NextResponse.json(
@@ -351,15 +396,16 @@ export async function PUT(req: NextRequest) {
     }
 
     // Department boundary check
-    if (role === "Education Admin" && existing.department !== "Education") {
+    const currentDept = existing.department || "Sunday School";
+    if (!canManageScheduleForDepartment(role, currentDept)) {
       return NextResponse.json(
-        { error: "Forbidden: You cannot modify schedules outside the Education department" },
+        { error: `Forbidden: You cannot modify schedules outside your department (${currentDept})` },
         { status: 403 }
       );
     }
-    if (role === "HR Admin" && existing.department !== "HR") {
+    if (updates.department && !canManageScheduleForDepartment(role, updates.department)) {
       return NextResponse.json(
-        { error: "Forbidden: You cannot modify schedules outside the HR department" },
+        { error: `Forbidden: You cannot move schedules to unauthorized department (${updates.department})` },
         { status: 403 }
       );
     }
@@ -369,41 +415,32 @@ export async function PUT(req: NextRequest) {
     const targetStart = updates.startTime || existing.startTime;
     const targetEnd = updates.endTime || existing.endTime;
 
-    if (targetStart >= targetEnd) {
-      return NextResponse.json(
-        { error: "Session start time must be before end time" },
-        { status: 400 }
-      );
+    const timeValidation = validateTimeWindow(targetStart, targetEnd);
+    if (!timeValidation.valid) {
+      return NextResponse.json({ error: timeValidation.error }, { status: 400 });
     }
 
-    // Check time overlap if date, grade, or time changed and status is active
-    if (
-      updates.status !== "cancelled" &&
-      existing.status !== "cancelled" &&
-      ((updates.date && updates.date !== existing.date) ||
-        (updates.grade && updates.grade !== existing.grade) ||
-        (updates.startTime && updates.startTime !== existing.startTime) ||
-        (updates.endTime && updates.endTime !== existing.endTime))
-    ) {
-      const otherSessions = await db
-        .collection<ScheduleSession>("schedules")
-        .find({
-          _id: { $ne: new ObjectId(id) },
+    const targetStatus = updates.status || existing.status;
+    if (targetStatus !== "cancelled") {
+      const conflict = await detectScheduleConflict(
+        {
+          sessionId: id,
           date: targetDate,
+          startTime: targetStart,
+          endTime: targetEnd,
           grade: targetGrade,
-          status: { $ne: "cancelled" },
-        })
-        .toArray();
+          grades: updates.grades || existing.grades,
+          teacherIds: updates.teacherIds || existing.teacherIds,
+          primaryTeacherId: updates.primaryTeacherId || existing.primaryTeacherId,
+          assignedTeacherId: updates.assignedTeacherId || existing.assignedTeacherId,
+          classSessionId: updates.classSessionId || existing.classSessionId,
+          status: targetStatus,
+        },
+        db
+      );
 
-      for (const other of otherSessions) {
-        if (timesOverlap(targetStart, targetEnd, other.startTime, other.endTime)) {
-          return NextResponse.json(
-            {
-              error: `Schedule conflict: ${targetGrade} already has a session on ${targetDate} (${other.startTime} - ${other.endTime}) overlapping with this time slot.`,
-            },
-            { status: 409 }
-          );
-        }
+      if (conflict.hasConflict) {
+        return NextResponse.json({ error: conflict.message }, { status: 409 });
       }
     }
 
@@ -461,15 +498,10 @@ export async function DELETE(req: NextRequest) {
     }
 
     // Department boundary check
-    if (role === "Education Admin" && existing.department !== "Education") {
+    const currentDept = existing.department || "Sunday School";
+    if (!canManageScheduleForDepartment(role, currentDept)) {
       return NextResponse.json(
-        { error: "Forbidden: You cannot delete schedules outside the Education department" },
-        { status: 403 }
-      );
-    }
-    if (role === "HR Admin" && existing.department !== "HR") {
-      return NextResponse.json(
-        { error: "Forbidden: You cannot delete schedules outside the HR department" },
+        { error: `Forbidden: You cannot delete schedules outside your department (${currentDept})` },
         { status: 403 }
       );
     }
