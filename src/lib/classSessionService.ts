@@ -188,12 +188,8 @@ export const CANONICAL_CLASS_TEMPLATES: (CreateClassSessionInput & { grades: str
     grades: [
       "አምስተኛ ክፍል",
       "ስድስተኛ ክፍል",
-      "ሰባተኛ ክፍል ቅዳሜ",
-      "ስምንተኛ ክፍል ቅዳሜ",
-      "ሰባተኛ ክፍል",
       "ሰባተኛ ክፍል ጥዋት",
       "ስምንተኛ ክፍል ጥዋት",
-      "ሰባተኛ ክፍል ከሰዓት", // legacy compatibility
     ],
     classification: "Regular",
     department: "Education",
@@ -229,17 +225,13 @@ export const CANONICAL_CLASS_TEMPLATES: (CreateClassSessionInput & { grades: str
     startTime: "13:30",
     endTime: "17:00",
     grades: [
-      "ሰባተኛ ክፍል እሁድ",
-      "ስምንተኛ ክፍል እሁድ",
+      "ሰባተኛ ክፍል ከሰዓት",
+      "ስምንተኛ ክፍል ከሰዓት",
       "ዘጠነኛ ክፍል",
       "አስረኛ ክፍል",
       "አስራ አንደኛ ክፍል",
       "አስራ ሁለተኛ ክፍል",
-      "ሰባተኛ ክፍል",
-      "ሰባተኛ ክፍል ጥዋት", // legacy compatibility
-      "ሰባተኛ ክፍል ከሰዓት", // legacy compatibility
       "ስምንተኛ ክፍል",
-      "ስምንተኛ ክፍል ከሰዓት",
     ],
     classification: "Regular",
     department: "Education",

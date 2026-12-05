@@ -37,9 +37,9 @@ export const GRADE_DEFINITIONS: GradeDefinition[] = [
   { value: "አራተኛ ክፍል", label: "አራተኛ ክፍል · Grade 4", number: 4, amharicName: "አራተኛ ክፍል", classificationGroup: "Children" },
   { value: "አምስተኛ ክፍል", label: "አምስተኛ ክፍል · Grade 5", number: 5, amharicName: "አምስተኛ ክፍል", classificationGroup: "Children" },
   { value: "ስድስተኛ ክፍል", label: "ስድስተኛ ክፍል · Grade 6", number: 6, amharicName: "ስድስተኛ ክፍል", classificationGroup: "Children" },
-  { value: "ሰባተኛ ክፍል ጥዋት", label: "ሰባተኛ ክፍል ጥዋት · 7-1", number: 7, stream: "7-1", amharicName: "ሰባተኛ ክፍል ጥዋት", classificationGroup: "Children" },
+  { value: "ሰባተኛ ክፍል ጥዋት", label: "ሰባተኛ ክፍል ጠዋት · 7-1", number: 7, stream: "7-1", amharicName: "ሰባተኛ ክፍል ጥዋት", classificationGroup: "Children" },
   { value: "ሰባተኛ ክፍል ከሰዓት", label: "ሰባተኛ ክፍል ከሰዓት · 7-2", number: 7, stream: "7-2", amharicName: "ሰባተኛ ክፍል ከሰዓት", classificationGroup: "Adults" },
-  { value: "ስምንተኛ ክፍል ጥዋት", label: "ስምንተኛ ክፍል ጥዋት · 8-1", number: 8, stream: "8-1", amharicName: "ስምንተኛ ክፍል ጥዋት", classificationGroup: "Children" },
+  { value: "ስምንተኛ ክፍል ጥዋት", label: "ስምንተኛ ክፍል ጠዋት · 8-1", number: 8, stream: "8-1", amharicName: "ስምንተኛ ክፍል ጥዋት", classificationGroup: "Children" },
   { value: "ስምንተኛ ክፍል ከሰዓት", label: "ስምንተኛ ክፍል ከሰዓት · 8-2", number: 8, stream: "8-2", amharicName: "ስምንተኛ ክፍል ከሰዓት", classificationGroup: "Adults" },
   { value: "ዘጠነኛ ክፍል", label: "ዘጠነኛ ክፍል · Grade 9", number: 9, amharicName: "ዘጠነኛ ክፍል", classificationGroup: "Adults" },
   { value: "አስረኛ ክፍል", label: "አስረኛ ክፍል · Grade 10", number: 10, amharicName: "አስረኛ ክፍል", classificationGroup: "Adults" },
@@ -59,6 +59,22 @@ export const GRADE_OPTIONS: GradeOption[] = GRADE_DEFINITIONS.map((g) => ({
 
 /** Canonical Amharic grade names, in the same order as GRADE_OPTIONS. Kept as the stored value / type source. */
 export const GRADES: string[] = GRADE_OPTIONS.map((g) => g.value);
+
+export function getClassSessionGradeOptions(
+  dayOfWeek: string,
+  session: string,
+): GradeOption[] {
+  return GRADE_OPTIONS.filter((option) => {
+    const identity = resolveGradeIdentity(option.value);
+    if (dayOfWeek === "Saturday" && identity.gradeNumber === 7) {
+      return identity.stream === "7-1";
+    }
+    if (dayOfWeek === "Sunday" && session === "Afternoon" && identity.gradeNumber === 7) {
+      return identity.stream === "7-2";
+    }
+    return true;
+  });
+}
 
 /** Grade options specific to each student classification */
 export const CLASSIFICATION_GRADE_OPTIONS: Record<

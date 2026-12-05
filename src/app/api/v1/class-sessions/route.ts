@@ -11,7 +11,21 @@ import {
 import { requireAuth, requirePermission, sanitizeError } from "@/lib/apiAuth";
 import { enforceRateLimit } from "@/lib/rateLimit";
 import { canManageScheduleForDepartment } from "@/lib/rbac";
+import { resolveGradeIdentity } from "@/lib/constants";
 import type { StudentClassification } from "@/lib/models";
+
+function hasInvalidGradeStreams(
+  grades: string[],
+  dayOfWeek: string,
+  session: string,
+): boolean {
+  return grades.some((grade) => {
+    const identity = resolveGradeIdentity(grade);
+    if (identity.gradeNumber !== 7) return false;
+    if (dayOfWeek === "Saturday") return identity.stream !== "7-1";
+    return dayOfWeek === "Sunday" && session === "Afternoon" && identity.stream !== "7-2";
+  });
+}
 
 export async function GET(req: NextRequest) {
   const { error } = await requireAuth(req);
@@ -64,6 +78,13 @@ export async function POST(req: NextRequest) {
 
     if (!Array.isArray(body.grades) || body.grades.length === 0) {
       return NextResponse.json({ error: "At least one grade must be assigned to the class session" }, { status: 400 });
+    }
+
+    if (hasInvalidGradeStreams(body.grades, body.dayOfWeek, body.session)) {
+      return NextResponse.json(
+        { error: "Grade 7 must use the Saturday morning or Sunday afternoon class stream for the selected session." },
+        { status: 400 },
+      );
     }
 
     const targetDept = body.department || "Education";
@@ -134,6 +155,24 @@ export async function PUT(req: NextRequest) {
       return NextResponse.json(
         { error: `Forbidden: You cannot assign class sessions to unauthorized department (${body.department})` },
         { status: 403 },
+      );
+    }
+
+    const updatedDay = body.dayOfWeek || existing.dayOfWeek;
+    const updatedSession = body.session || existing.session;
+    const updatedGrades = Array.isArray(body.grades) ? body.grades : existing.grades;
+    const gradesChanged =
+      JSON.stringify([...updatedGrades].sort()) !==
+      JSON.stringify([...(existing.grades || [])].sort());
+    if (
+      hasInvalidGradeStreams(updatedGrades, updatedDay, updatedSession) &&
+      (updatedDay !== existing.dayOfWeek ||
+        updatedSession !== existing.session ||
+        gradesChanged)
+    ) {
+      return NextResponse.json(
+        { error: "Grade 7 must use the Saturday morning or Sunday afternoon class stream for the selected session." },
+        { status: 400 },
       );
     }
 

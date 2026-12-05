@@ -41,6 +41,7 @@ import {
   GRADE_OPTIONS,
   isGradeOfferedBySession,
 } from "@/lib/constants";
+import { isValidChristianName } from "@/lib/validation";
 
 const occupationOptions = [
   { value: "Student", label: "Student (ተማሪ)" },
@@ -414,6 +415,9 @@ export default function StudentRegistrationWizard({
     if (!formData.Grandfather_Name.trim()) errors.Grandfather_Name = "Grandfather's name is required.";
     if (!formData.Mothers_Name.trim()) errors.Mothers_Name = "Mother's name is required.";
     if (!formData.Christian_Name.trim()) errors.Christian_Name = "Christian name is required.";
+    else if (!isValidChristianName(formData.Christian_Name.trim())) {
+      errors.Christian_Name = "Christian name may contain letters, spaces, and forward slashes only.";
+    }
     if (!formData.Phone_Number.trim()) errors.Phone_Number = "Phone number is required.";
     if (!formData.DOB_Date || parseInt(formData.DOB_Date, 10) < 1 || parseInt(formData.DOB_Date, 10) > 30) {
       errors.DOB_Date = "Valid day (1–30) is required.";

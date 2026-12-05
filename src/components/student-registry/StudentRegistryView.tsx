@@ -2,7 +2,7 @@
 
 import { useMemo, useState, useEffect } from "react";
 import Link from "next/link";
-import { Student } from "@/lib/models";
+import { Attendance, ClassSession, Student } from "@/lib/models";
 import { getCurrentEthiopianYear } from "@/lib/utils";
 
 export type StudentRegistryTheme = "indigo" | "sky" | "emerald" | "violet";
@@ -85,7 +85,30 @@ export type StudentRegistryViewProps = {
   canAddStudent?: boolean;
   /** Optional delete handler. When provided, a delete button appears next to the action. */
   onDelete?: (studentId: string) => void;
+  enableAdvancedFilters?: boolean;
 };
+
+type AdvancedFilters = {
+  academicYear: string;
+  grade: string;
+  department: string;
+  classSession: string;
+  registrationStatus: string;
+  attendanceStatus: string;
+  studentStatus: string;
+};
+
+const EMPTY_ADVANCED_FILTERS: AdvancedFilters = {
+  academicYear: "",
+  grade: "",
+  department: "",
+  classSession: "",
+  registrationStatus: "",
+  attendanceStatus: "",
+  studentStatus: "",
+};
+
+const PAGE_SIZE = 20;
 
 const CHILDREN_GRADES = [
   "ቅድመ መደበኛ", "አንደኛ ክፍል", "ሁለተኛ ክፍል", "ሦስተኛ ክፍል", 
@@ -111,18 +134,24 @@ export function StudentRegistryView({
   showAddButton = false,
   canAddStudent = true,
   onDelete,
+  enableAdvancedFilters = false,
 }: StudentRegistryViewProps) {
   const t = THEME[theme];
   const currentYear = getCurrentEthiopianYear();
   const effectiveYear = defaultAcademicYear || String(currentYear);
 
   const [searchTerm, setSearchTerm] = useState("");
-  const [gradeFilter, setGradeFilter] = useState("");
   const [sexFilter, setSexFilter] = useState("");
-  const [yearFilter, setYearFilter] = useState<string>(defaultAcademicYear || "");
-  const [hasManuallySelectedYear, setHasManuallySelectedYear] = useState(false);
   const [classificationFilter, setClassificationFilter] = useState("");
   const [categoryFilter, setCategoryFilter] = useState<"all" | "children" | "adults">("all");
+  const [yearInitialized, setYearInitialized] = useState(false);
+  const [showAdvancedFilters, setShowAdvancedFilters] = useState(false);
+  const [draftFilters, setDraftFilters] = useState<AdvancedFilters>(EMPTY_ADVANCED_FILTERS);
+  const [appliedFilters, setAppliedFilters] = useState<AdvancedFilters>(EMPTY_ADVANCED_FILTERS);
+  const [page, setPage] = useState(1);
+  const [classSessions, setClassSessions] = useState<ClassSession[]>([]);
+  const [latestAttendanceStatus, setLatestAttendanceStatus] = useState<Record<string, string>>({});
+  const [filterDataError, setFilterDataError] = useState<string | null>(null);
 
   const yearOptions = useMemo(() => {
     const ys = [...new Set(students.map((s) => String(s.Academic_Year)))].sort(
@@ -132,15 +161,55 @@ export function StudentRegistryView({
   }, [students]);
 
   useEffect(() => {
-    if (!hasManuallySelectedYear) {
-      if (defaultAcademicYear) {
-        setYearFilter(defaultAcademicYear);
-      } else if (yearOptions.length > 0 && !yearFilter) {
-        const match = yearOptions.find((y) => y === String(currentYear));
-        setYearFilter(match || yearOptions[0]);
-      }
-    }
-  }, [defaultAcademicYear, hasManuallySelectedYear, yearOptions, currentYear, yearFilter]);
+    if (yearInitialized || hideYearFilter || yearOptions.length === 0) return;
+    const selectedYear =
+      defaultAcademicYear ||
+      yearOptions.find((year) => year === String(currentYear)) ||
+      yearOptions[0];
+    const initialFilters = { ...EMPTY_ADVANCED_FILTERS, academicYear: selectedYear };
+    setDraftFilters(initialFilters);
+    setAppliedFilters(initialFilters);
+    setYearInitialized(true);
+  }, [defaultAcademicYear, hideYearFilter, yearInitialized, yearOptions, currentYear]);
+
+  useEffect(() => {
+    if (!enableAdvancedFilters || !students.length) return;
+    let active = true;
+    Promise.all([
+      fetch("/api/v1/class-sessions?activeOnly=false").then(async (res) => {
+        if (!res.ok) throw new Error("Failed to load class/session filter options");
+        return res.json() as Promise<ClassSession[]>;
+      }),
+      fetch("/api/v1/attendance?limit=10000").then(async (res) => {
+        if (!res.ok) throw new Error("Failed to load attendance filter options");
+        return res.json() as Promise<Attendance[]>;
+      }),
+    ])
+      .then(([sessions, attendance]) => {
+        if (!active) return;
+        setClassSessions(Array.isArray(sessions) ? sessions : []);
+        const latest: Record<string, string> = {};
+        for (const record of Array.isArray(attendance) ? attendance : []) {
+          if (latest[record.studentId]) continue;
+          latest[record.studentId] = record.present
+            ? "present"
+            : record.hasPermission
+              ? "permission"
+              : "absent";
+        }
+        setLatestAttendanceStatus(latest);
+        setFilterDataError(null);
+      })
+      .catch((err: unknown) => {
+        if (!active) return;
+        setFilterDataError(
+          err instanceof Error ? err.message : "Failed to load advanced filter options",
+        );
+      });
+    return () => {
+      active = false;
+    };
+  }, [enableAdvancedFilters, students.length]);
 
   const gradeOptions = useMemo(() => {
     return [...new Set(students.map((s) => s.Grade))].sort();
@@ -150,16 +219,60 @@ export function StudentRegistryView({
     return [...new Set(students.map((s) => s.Sex))].sort();
   }, [students]);
 
+  const sessionById = useMemo(
+    () => new Map(classSessions.map((session) => [String(session._id), session])),
+    [classSessions],
+  );
+  const departmentOptions = useMemo(
+    () => [...new Set(classSessions.map((session) => String(session.department || "Education")))].sort(),
+    [classSessions],
+  );
+  const classSessionOptions = useMemo(
+    () => [...new Set(classSessions.map((session) => String(session.nameAmharic || session.name)))].sort(),
+    [classSessions],
+  );
+  const registrationStatusOptions = useMemo(
+    () => [...new Set(students.map((student) => student.importStatus || "registered"))].sort(),
+    [students],
+  );
+  const studentStatusOptions = useMemo(
+    () => [...new Set(students.map((student) => student.status || "active"))].sort(),
+    [students],
+  );
+
   const filtered = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
     return students.filter((s) => {
       if (
         !hideYearFilter &&
-        yearFilter &&
-        String(s.Academic_Year) !== yearFilter
+        appliedFilters.academicYear &&
+        String(s.Academic_Year) !== appliedFilters.academicYear
       )
         return false;
-      if (gradeFilter && s.Grade !== gradeFilter) return false;
+      if (appliedFilters.grade && s.Grade !== appliedFilters.grade) return false;
+      const session = sessionById.get(String(s.classSessionId || ""));
+      if (
+        appliedFilters.department &&
+        String(session?.department || "Education") !== appliedFilters.department
+      ) return false;
+      if (
+        appliedFilters.classSession &&
+        String(session?.nameAmharic || session?.name || s.classSessionName || "") !==
+          appliedFilters.classSession
+      ) return false;
+      if (
+        appliedFilters.registrationStatus &&
+        (s.importStatus || "registered") !== appliedFilters.registrationStatus
+      ) return false;
+      if (
+        appliedFilters.studentStatus &&
+        (s.status || "active") !== appliedFilters.studentStatus
+      ) return false;
+      if (
+        appliedFilters.attendanceStatus &&
+        (latestAttendanceStatus[s._id.toString()] || "no-record") !==
+          appliedFilters.attendanceStatus
+      ) return false;
       if (sexFilter && s.Sex !== sexFilter) return false;
       if (
         classificationFilter &&
@@ -179,17 +292,39 @@ export function StudentRegistryView({
   }, [
     students,
     searchTerm,
-    gradeFilter,
     sexFilter,
-    yearFilter,
+    appliedFilters,
     classificationFilter,
     categoryFilter,
     hideYearFilter,
+    sessionById,
+    latestAttendanceStatus,
   ]);
 
+  useEffect(() => {
+    setPage(1);
+  }, [searchTerm, sexFilter, classificationFilter, categoryFilter, appliedFilters]);
+
+  const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const pagedStudents = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
   const thisYearCount = students.filter(
     (s) => String(s.Academic_Year) === String(effectiveYear),
   ).length;
+
+  const updateDraftFilter = (key: keyof AdvancedFilters, value: string) => {
+    setDraftFilters((current) => ({ ...current, [key]: value }));
+  };
+
+  const applyAdvancedFilters = () => {
+    setAppliedFilters(draftFilters);
+    setPage(1);
+  };
+
+  const resetAdvancedFilters = () => {
+    setDraftFilters(EMPTY_ADVANCED_FILTERS);
+    setAppliedFilters(EMPTY_ADVANCED_FILTERS);
+    setPage(1);
+  };
 
   return (
     <div className="mx-auto w-full max-w-7xl space-y-6 px-4 pb-16 sm:space-y-8 sm:px-6 lg:px-8">
@@ -393,12 +528,13 @@ export function StudentRegistryView({
             onChange={(e) => setSearchTerm(e.target.value)}
             className={`w-full rounded-xl border border-gray-200 px-3 py-2.5 text-sm outline-none ring-2 ring-transparent transition sm:px-4 sm:py-3 ${t.filterFocus}`}
           />
-          {!hideYearFilter && (
+          {!hideYearFilter && !enableAdvancedFilters && (
             <select
-              value={yearFilter}
+              value={appliedFilters.academicYear}
               onChange={(e) => {
-                setHasManuallySelectedYear(true);
-                setYearFilter(e.target.value);
+                const next = { ...appliedFilters, academicYear: e.target.value };
+                setDraftFilters(next);
+                setAppliedFilters(next);
               }}
               className={`w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm outline-none sm:px-4 sm:py-3 ${t.filterFocus}`}
             >
@@ -410,18 +546,24 @@ export function StudentRegistryView({
               ))}
             </select>
           )}
-          <select
-            value={gradeFilter}
-            onChange={(e) => setGradeFilter(e.target.value)}
-            className={`w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm outline-none sm:px-4 sm:py-3 ${t.filterFocus}`}
-          >
-            <option value="">All grades</option>
-            {gradeOptions.map((g) => (
-              <option key={g} value={g}>
-                {g}
-              </option>
-            ))}
-          </select>
+          {!enableAdvancedFilters && (
+            <select
+              value={appliedFilters.grade}
+              onChange={(e) => {
+                const next = { ...appliedFilters, grade: e.target.value };
+                setDraftFilters(next);
+                setAppliedFilters(next);
+              }}
+              className={`w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm outline-none sm:px-4 sm:py-3 ${t.filterFocus}`}
+            >
+              <option value="">All grades</option>
+              {gradeOptions.map((g) => (
+                <option key={g} value={g}>
+                  {g}
+                </option>
+              ))}
+            </select>
+          )}
           <select
             value={sexFilter}
             onChange={(e) => setSexFilter(e.target.value)}
@@ -435,6 +577,131 @@ export function StudentRegistryView({
             ))}
           </select>
         </div>
+
+        {enableAdvancedFilters && (
+          <div className="mt-4 border-t border-gray-100 pt-4">
+            <button
+              type="button"
+              onClick={() => setShowAdvancedFilters((current) => !current)}
+              aria-expanded={showAdvancedFilters}
+              className="inline-flex items-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-2.5 text-sm font-bold text-indigo-800 hover:bg-indigo-100"
+            >
+              {showAdvancedFilters ? "Hide Advanced Filters" : "Advanced Filters"}
+              <span className="rounded-full bg-indigo-200 px-2 py-0.5 text-xs">
+                {Object.values(appliedFilters).filter(Boolean).length}
+              </span>
+            </button>
+            {filterDataError && (
+              <p role="alert" className="mt-3 text-sm text-red-700">
+                {filterDataError}
+              </p>
+            )}
+            {showAdvancedFilters && (
+              <div className="mt-4 space-y-4 rounded-2xl border border-indigo-100 bg-indigo-50/40 p-4">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                  {!hideYearFilter && (
+                    <label className="space-y-1 text-xs font-semibold text-gray-700">
+                      Academic Year
+                      <select
+                        value={draftFilters.academicYear}
+                        onChange={(event) => updateDraftFilter("academicYear", event.target.value)}
+                        className="w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm"
+                      >
+                        <option value="">All academic years</option>
+                        {yearOptions.map((year) => <option key={year} value={year}>{year}</option>)}
+                      </select>
+                    </label>
+                  )}
+                  <label className="space-y-1 text-xs font-semibold text-gray-700">
+                    Grade
+                    <select
+                      value={draftFilters.grade}
+                      onChange={(event) => updateDraftFilter("grade", event.target.value)}
+                      className="w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm"
+                    >
+                      <option value="">All grades</option>
+                      {gradeOptions.map((grade) => <option key={grade} value={grade}>{grade}</option>)}
+                    </select>
+                  </label>
+                  <label className="space-y-1 text-xs font-semibold text-gray-700">
+                    Department
+                    <select
+                      value={draftFilters.department}
+                      onChange={(event) => updateDraftFilter("department", event.target.value)}
+                      className="w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm"
+                    >
+                      <option value="">All departments</option>
+                      {departmentOptions.map((department) => <option key={department} value={department}>{department}</option>)}
+                    </select>
+                  </label>
+                  <label className="space-y-1 text-xs font-semibold text-gray-700">
+                    Class / Session
+                    <select
+                      value={draftFilters.classSession}
+                      onChange={(event) => updateDraftFilter("classSession", event.target.value)}
+                      className="w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm"
+                    >
+                      <option value="">All classes / sessions</option>
+                      {classSessionOptions.map((session) => <option key={session} value={session}>{session}</option>)}
+                    </select>
+                  </label>
+                  <label className="space-y-1 text-xs font-semibold text-gray-700">
+                    Registration Status
+                    <select
+                      value={draftFilters.registrationStatus}
+                      onChange={(event) => updateDraftFilter("registrationStatus", event.target.value)}
+                      className="w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm"
+                    >
+                      <option value="">All registration statuses</option>
+                      {registrationStatusOptions.map((status) => <option key={status} value={status}>{status}</option>)}
+                    </select>
+                  </label>
+                  <label className="space-y-1 text-xs font-semibold text-gray-700">
+                    Attendance Status
+                    <select
+                      value={draftFilters.attendanceStatus}
+                      onChange={(event) => updateDraftFilter("attendanceStatus", event.target.value)}
+                      className="w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm"
+                    >
+                      <option value="">All attendance statuses</option>
+                      <option value="present">Present</option>
+                      <option value="absent">Absent</option>
+                      <option value="permission">Excused</option>
+                      <option value="no-record">No record</option>
+                    </select>
+                  </label>
+                  <label className="space-y-1 text-xs font-semibold text-gray-700">
+                    Student Status
+                    <select
+                      value={draftFilters.studentStatus}
+                      onChange={(event) => updateDraftFilter("studentStatus", event.target.value)}
+                      className="w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm"
+                    >
+                      <option value="">All student statuses</option>
+                      {studentStatusOptions.map((status) => <option key={status} value={status}>{status}</option>)}
+                    </select>
+                  </label>
+                </div>
+                <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+                  <button
+                    type="button"
+                    onClick={resetAdvancedFilters}
+                    className="rounded-xl border border-gray-300 bg-white px-4 py-2.5 text-sm font-semibold text-gray-700 hover:bg-gray-50"
+                  >
+                    Reset Filters
+                  </button>
+                  <button
+                    type="button"
+                    onClick={applyAdvancedFilters}
+                    className={`rounded-xl px-4 py-2.5 text-sm font-bold text-white ${t.btn}`}
+                  >
+                    Apply Filters
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       <div className="overflow-hidden rounded-2xl border border-gray-100 bg-white shadow-sm sm:rounded-3xl">
@@ -509,7 +776,7 @@ export function StudentRegistryView({
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-50">
-                {filtered.map((s) => {
+                {pagedStudents.map((s) => {
                   const classification = s.Classification || "Regular";
                   const classBadge: Record<
                     string,
@@ -601,6 +868,35 @@ export function StudentRegistryView({
                 })}
               </tbody>
             </table>
+          </div>
+        )}
+        {!loading && filtered.length > 0 && (
+          <div className="flex flex-col gap-3 border-t border-gray-100 px-4 py-3 text-sm text-gray-600 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+            <span>
+              Showing {(page - 1) * PAGE_SIZE + 1}–
+              {Math.min(page * PAGE_SIZE, filtered.length)} of {filtered.length}
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={page <= 1}
+                onClick={() => setPage((current) => Math.max(1, current - 1))}
+                className="rounded-lg border border-gray-300 px-3 py-1.5 font-semibold disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                Previous
+              </button>
+              <span className="font-semibold">
+                Page {page} of {pageCount}
+              </span>
+              <button
+                type="button"
+                disabled={page >= pageCount}
+                onClick={() => setPage((current) => Math.min(pageCount, current + 1))}
+                className="rounded-lg border border-gray-300 px-3 py-1.5 font-semibold disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                Next
+              </button>
+            </div>
           </div>
         )}
       </div>

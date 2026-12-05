@@ -23,7 +23,6 @@ import {
   School,
   FileText,
   Clock,
-  Sparkles,
   ShieldCheck,
   BookOpen,
   Activity,
@@ -693,78 +692,64 @@ export default function SuperAdminStudentDetailPage() {
             {/* Right: QR Card & Quick Actions */}
             <div className="space-y-6">
               {/* QR Code Identification Card */}
-              <div className="rounded-3xl border border-gray-100 bg-white p-6 shadow-sm text-center">
-                <div className="flex items-center justify-center gap-2 mb-4">
+              <div className="rounded-3xl border border-gray-100 bg-white p-4 shadow-sm sm:p-5">
+                <div className="mb-4 flex items-center justify-center gap-2 sm:justify-start">
                   <QrCode className="h-5 w-5 text-indigo-600" />
                   <h3 className="text-sm font-bold text-gray-900 uppercase tracking-wider">
-                    Official QR Card
+                    Student ID Card
                   </h3>
                 </div>
 
-                <div className="mx-auto flex h-48 w-48 items-center justify-center rounded-2xl border-2 border-dashed border-gray-200 bg-gray-50 p-2">
-                  {student.qr_code ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img
-                      src={student.qr_code}
-                      alt="Student QR Code"
-                      className="h-full w-full object-contain"
-                    />
-                  ) : (
-                    <div className="text-xs text-gray-400">
-                      <QrCode className="mx-auto h-8 w-8 text-gray-300 mb-1" />
-                      No QR Code Generated
+                <div className="flex flex-col items-center gap-4 sm:flex-row sm:items-start">
+                  <div className="flex h-32 w-32 shrink-0 items-center justify-center rounded-2xl border border-gray-200 bg-gray-50 p-2">
+                    {student.qr_code ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={student.qr_code} alt="Student QR Code" className="h-full w-full object-contain" />
+                    ) : (
+                      <div className="text-center text-xs text-gray-400">
+                        <QrCode className="mx-auto mb-1 h-8 w-8 text-gray-300" />
+                        No QR Code
+                      </div>
+                    )}
+                  </div>
+                  <div className="min-w-0 flex-1 text-center sm:text-left">
+                    <p className="break-words text-base font-bold text-gray-900">{fullName}</p>
+                    <div className="mt-2 flex flex-wrap justify-center gap-1.5 sm:justify-start">
+                      <span className="rounded-full bg-amber-100 px-2.5 py-1 text-xs font-bold text-amber-900">{student.Grade}</span>
+                      <span className="rounded-full bg-indigo-100 px-2.5 py-1 text-xs font-bold text-indigo-800">{student.Classification || "Regular"}</span>
                     </div>
-                  )}
-                </div>
-
-                <div className="mt-4">
-                  <p className="text-xs font-mono font-bold text-gray-700">
-                    {student.Unique_ID}
-                  </p>
-                  <p className="text-[11px] text-gray-400 mt-0.5">
-                    Scannable via facilitator attendance tablets
-                  </p>
-                </div>
-
-                <div className="mt-5 flex gap-2">
-                  {student.qr_code && (
+                    <p className="mt-2 text-xs text-gray-500">
+                      {student.classSessionName || scheduleInfo || "Class session not assigned"} · {student.Academic_Year} EC
+                    </p>
                     <button
-                      onClick={handlePrintQR}
-                      className="flex-1 inline-flex items-center justify-center gap-2 rounded-xl bg-gray-100 px-3 py-2 text-xs font-bold text-gray-700 hover:bg-gray-200 transition-colors"
+                      type="button"
+                      onClick={handleCopyId}
+                      className="mt-2 inline-flex max-w-full items-center gap-1.5 rounded-lg bg-gray-100 px-2.5 py-1.5 font-mono text-xs font-bold text-gray-800 hover:bg-gray-200"
+                      aria-label="Copy student ID"
                     >
-                      <Printer className="h-4 w-4" />
-                      Print Card
+                      {student.Unique_ID}
+                      {copiedId ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
                     </button>
-                  )}
-                  <Link
-                    href={`/super-admin/students/${studentId}/edit`}
-                    className="flex-1 inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-600 px-3 py-2 text-xs font-bold text-white hover:bg-indigo-700 transition-colors"
-                  >
-                    <Edit className="h-4 w-4" />
-                    Edit Profile
-                  </Link>
-                </div>
-              </div>
-
-              {/* Sunday School Classification Meta */}
-              <div className="rounded-3xl border border-indigo-100 bg-indigo-50/60 p-6">
-                <div className="flex items-center gap-2 text-indigo-950 font-bold text-sm mb-3">
-                  <Sparkles className="h-4 w-4 text-indigo-600" />
-                  Program Schedule
-                </div>
-                <div className="space-y-2 text-xs text-indigo-900">
-                  <p>
-                    <strong>Category:</strong> {student.Classification || "Regular"}
-                  </p>
-                  <p>
-                    <strong>Class Grade:</strong> {student.Grade}
-                  </p>
-                  <p>
-                    <strong>Schedule:</strong> {scheduleInfo || "Standard Sunday Session"}
-                  </p>
-                  <p>
-                    <strong>Current EC Year:</strong> {student.Academic_Year}
-                  </p>
+                    <p className="mt-1 text-[11px] text-gray-400">Scannable via facilitator attendance devices</p>
+                    <div className="mt-4 flex flex-wrap justify-center gap-2 sm:justify-start">
+                      {student.qr_code && (
+                        <button
+                          onClick={handlePrintQR}
+                          className="inline-flex items-center justify-center gap-2 rounded-xl bg-gray-100 px-3 py-2 text-xs font-bold text-gray-700 hover:bg-gray-200"
+                        >
+                          <Printer className="h-4 w-4" />
+                          Print Card
+                        </button>
+                      )}
+                      <Link
+                        href={`/super-admin/students/${studentId}/edit`}
+                        className="inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-600 px-3 py-2 text-xs font-bold text-white hover:bg-indigo-700"
+                      >
+                        <Edit className="h-4 w-4" />
+                        Edit Profile
+                      </Link>
+                    </div>
+                  </div>
                 </div>
               </div>
             </div>

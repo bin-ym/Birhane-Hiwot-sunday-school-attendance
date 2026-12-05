@@ -277,6 +277,7 @@ export default function SuperAdminStudentRegistry() {
         defaultAcademicYear={activeAcademicYear}
         actionLabel="View"
         onDelete={handleDelete}
+        enableAdvancedFilters
       />
     </div>
   );

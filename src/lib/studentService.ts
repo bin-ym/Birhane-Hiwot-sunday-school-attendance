@@ -11,6 +11,7 @@ import {
 } from "@/lib/constants";
 import type { CategoryPeriod, Student, UserRole } from "@/lib/models";
 import type { Db, ObjectId } from "mongodb";
+import { isValidChristianName } from "@/lib/validation";
 
 export type StudentCreateBody = Omit<Student, "_id"> & {
   userRole?: UserRole;
@@ -73,6 +74,14 @@ export function validateStudentCreationBody(
     ) {
       return `${field} is required`;
     }
+  }
+
+  if (
+    typeof body.Christian_Name === "string" &&
+    body.Christian_Name.trim() &&
+    !isValidChristianName(body.Christian_Name.trim())
+  ) {
+    return "Christian_Name may contain letters, spaces, and forward slashes only.";
   }
 
   if (body.photo_data_url) {

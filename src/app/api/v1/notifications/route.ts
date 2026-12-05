@@ -9,6 +9,15 @@ import {
 } from "@/lib/notifications";
 import { requireAuth, requireSuperAdmin, sanitizeError } from "@/lib/apiAuth";
 import { enforceRateLimit } from "@/lib/rateLimit";
+import { getDb } from "@/lib/mongodb";
+
+async function areNotificationsEnabled(): Promise<boolean> {
+  const db = await getDb();
+  const settings = await db
+    .collection<{ _id: string; notificationsEnabled?: boolean }>("system_settings")
+    .findOne({ _id: "general" });
+  return settings?.notificationsEnabled !== false;
+}
 
 export async function GET(req: NextRequest) {
   const { token, error } = await requireAuth(req);
@@ -22,6 +31,10 @@ export async function GET(req: NextRequest) {
     const userId = String(token.id || "");
     const { searchParams } = new URL(req.url);
     const limit = Math.min(parseInt(searchParams.get("limit") || "20", 10), 50);
+
+    if (!(await areNotificationsEnabled())) {
+      return NextResponse.json({ notifications: [], unreadCount: 0 }, { status: 200 });
+    }
 
     const notifs = await getNotifications(role, userId, limit);
     const unreadCount = await countUnread(role, userId);
@@ -45,6 +58,13 @@ export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
     const { type, title, message, targetRoles, targetUserId, href } = body;
+
+    if (!(await areNotificationsEnabled())) {
+      return NextResponse.json(
+        { error: "System notifications are disabled in settings." },
+        { status: 409 },
+      );
+    }
 
     if (!type || !title || !message) {
       return NextResponse.json(

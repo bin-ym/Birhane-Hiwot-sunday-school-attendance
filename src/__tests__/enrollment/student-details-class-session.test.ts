@@ -30,10 +30,10 @@ describe("YM Task 8 — Student Details & Enrollment/Class Session Integration",
       expect(saturdayKids).toBeDefined();
       expect(sundayAdults).toBeDefined();
 
-      expect(saturdayKids?.grades).toContain("7");
+      expect(saturdayKids?.grades).toContain("ሰባተኛ ክፍል ጥዋት");
       expect(saturdayKids?.dayOfWeek).toBe("Saturday");
 
-      expect(sundayAdults?.grades).toContain("7");
+      expect(sundayAdults?.grades).toContain("ሰባተኛ ክፍል ከሰዓት");
       expect(sundayAdults?.dayOfWeek).toBe("Sunday");
     });
 

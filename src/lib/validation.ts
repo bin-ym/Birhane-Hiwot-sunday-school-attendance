@@ -1,5 +1,9 @@
 import { ETHIOPIAN_MONTHS } from "@/lib/utils";
 
+export function isValidChristianName(value: string): boolean {
+  return /^[a-zA-Z\u1200-\u137F\s/]+$/.test(value);
+}
+
 export function validateAttendanceSubmission(data: unknown): {
   valid: boolean;
   error?: string;

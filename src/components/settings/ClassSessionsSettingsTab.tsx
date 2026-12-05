@@ -17,7 +17,7 @@ import {
   ArrowRight,
   ShieldAlert,
 } from "lucide-react";
-import { GRADE_OPTIONS, GRADES } from "@/lib/constants";
+import { getClassSessionGradeOptions } from "@/lib/constants";
 import { getCurrentEthiopianYear, getAcademicYearLifecycle } from "@/lib/utils";
 import type { ClassSession, ClassSessionDay, ClassSessionPeriod } from "@/lib/models";
 
@@ -89,6 +89,11 @@ export function ClassSessionsSettingsTab() {
   const lifecycle = useMemo(() => {
     return getAcademicYearLifecycle(selectedYear);
   }, [selectedYear]);
+
+  const allowedGradeOptions = useMemo(
+    () => getClassSessionGradeOptions(formData.dayOfWeek, formData.session),
+    [formData.dayOfWeek, formData.session],
+  );
 
   const fetchClasses = useCallback(async () => {
     setLoading(true);
@@ -668,7 +673,7 @@ export function ClassSessionsSettingsTab() {
                   </span>
                 </div>
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 p-3 bg-gray-50 border border-gray-200 rounded-2xl max-h-48 overflow-y-auto">
-                  {GRADE_OPTIONS.map((opt) => {
+                  {allowedGradeOptions.map((opt) => {
                     const isChecked = formData.grades.includes(opt.value);
                     return (
                       <label

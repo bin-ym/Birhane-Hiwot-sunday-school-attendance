@@ -40,9 +40,10 @@ import { exportToPDF } from "@/lib/pdfExport";
 import { safeFetch } from "@/lib/safeFetch";
 import { EthiopianDatePicker } from "@/components/calendar/EthiopianDatePicker";
 import AttendanceMatrixViewer from "@/components/reports/AttendanceMatrixViewer";
+import { MonthlyAttendanceReportPanel } from "@/components/reports/MonthlyAttendanceReportPanel";
 import type { Student, Attendance, ScheduleSession } from "@/lib/models";
 
-type ReportTab = "overview" | "attendance" | "payments" | "results" | "staff" | "matrix";
+type ReportTab = "overview" | "attendance" | "monthly" | "payments" | "results" | "staff" | "matrix";
 
 interface ReportData {
   summary: {
@@ -735,6 +736,18 @@ export default function SuperAdminReportsDashboard() {
               {data.attendanceAnalytics.totalFrequentAbsentCount}
             </span>
           ) : null}
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab("monthly")}
+          className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold transition-all ${
+            activeTab === "monthly"
+              ? "bg-indigo-600 text-white shadow-md shadow-indigo-200"
+              : "bg-white text-gray-600 hover:bg-gray-100"
+          }`}
+        >
+          <Calendar className="h-4 w-4" />
+          Monthly Attendance Report
         </button>
         <button
           type="button"
@@ -1701,6 +1714,10 @@ export default function SuperAdminReportsDashboard() {
             </div>
           </ReportSection>
         </div>
+      )}
+
+      {activeTab === "monthly" && (
+        <MonthlyAttendanceReportPanel basePath="/super-admin/students" />
       )}
 
       {/* ─── TAB 6: ATTENDANCE MATRIX ─── */}

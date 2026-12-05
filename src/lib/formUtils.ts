@@ -1,6 +1,7 @@
 import { Student } from "@/lib/models";
 import { getCurrentEthiopianYear, ethiopianToGregorian, gregorianToEthiopian, isEthiopianLeapYear } from "@/lib/utils";
 import { GRADES } from "@/lib/constants";
+import { isValidChristianName } from "@/lib/validation";
 
 export function calculateAge(date: number, month: number, year: number): number {
   // Validate inputs
@@ -73,6 +74,14 @@ export function validateStudentForm(formData: Omit<Student, "_id">, isNew: boole
       errors[field] = `${field.replace("_", " ")} is required`;
     }
   });
+
+  if (
+    formData.Christian_Name &&
+    !isValidChristianName(formData.Christian_Name.trim())
+  ) {
+    errors.Christian_Name =
+      "Christian name may contain letters, spaces, and forward slashes only";
+  }
 
   if (formData.Occupation === "Student") {
     if (!formData.Class) errors.Class = "Class is required";

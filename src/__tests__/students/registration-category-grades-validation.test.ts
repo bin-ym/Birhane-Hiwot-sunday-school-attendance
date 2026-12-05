@@ -309,6 +309,23 @@ describe("BHSS Student Registration Category, Grades & Validation Suite", () => 
       expect(validateStudentCreationBody({ ...baseValid, Grade: undefined })).toBe("Grade is required");
     });
 
+    it("allows forward slashes in Christian names and rejects other invalid characters", () => {
+      expect(
+        validateStudentCreationBody({
+          ...baseValid,
+          Christian_Name: "ማርያም/ሚካኤል",
+        }),
+      ).toBeNull();
+      expect(
+        validateStudentCreationBody({
+          ...baseValid,
+          Christian_Name: "ማርያም@ሚካኤል",
+        }),
+      ).toBe(
+        "Christian_Name may contain letters, spaces, and forward slashes only.",
+      );
+    });
+
     describe("Conditional Occupation: Student", () => {
       it("requires Class and School when Occupation is Student", () => {
         const studentNoClass = {

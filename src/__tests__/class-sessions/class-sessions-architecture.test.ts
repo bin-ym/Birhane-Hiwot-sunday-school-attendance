@@ -2,6 +2,7 @@ import {
   CANONICAL_CLASS_TEMPLATES,
   inferClassMeetingDayForStudent,
 } from '@/lib/classSessionService';
+import { getClassSessionGradeOptions, resolveGradeIdentity } from '@/lib/constants';
 import {
   getAttendanceDatesForCohort,
   getAttendanceDaysForEthiopianYear,
@@ -25,8 +26,15 @@ describe('YM Task 6 — Class / Session Architecture & Attendance Integration', 
       expect(saturdayKids?.dayOfWeek).toBe('Saturday');
       expect(saturdayKids?.session).toBe('Afternoon');
       expect(saturdayKids?.grades).toEqual(
-        expect.arrayContaining(['5', '6', '7'])
+        expect.arrayContaining([
+          'አምስተኛ ክፍል',
+          'ስድስተኛ ክፍል',
+          'ሰባተኛ ክፍል ጥዋት',
+          'ስምንተኛ ክፍል ጥዋት',
+        ])
       );
+      expect(saturdayKids?.grades).not.toContain('ሰባተኛ ክፍል');
+      expect(saturdayKids?.grades).not.toContain('ሰባተኛ ክፍል ከሰዓት');
 
       const sundayKids = CANONICAL_CLASS_TEMPLATES.find(
         (t) => t.name === 'Sunday Morning Children'
@@ -36,7 +44,13 @@ describe('YM Task 6 — Class / Session Architecture & Attendance Integration', 
       expect(sundayKids?.dayOfWeek).toBe('Sunday');
       expect(sundayKids?.session).toBe('Morning');
       expect(sundayKids?.grades).toEqual(
-        expect.arrayContaining(['Preschool', '1', '2', '3', '4'])
+        expect.arrayContaining([
+          'ቅድመ መደበኛ',
+          'አንደኛ ክፍል',
+          'ሁለተኛ ክፍል',
+          'ሦስተኛ ክፍል',
+          'አራተኛ ክፍል',
+        ])
       );
 
       const sundayAdults = CANONICAL_CLASS_TEMPLATES.find(
@@ -47,13 +61,22 @@ describe('YM Task 6 — Class / Session Architecture & Attendance Integration', 
       expect(sundayAdults?.dayOfWeek).toBe('Sunday');
       expect(sundayAdults?.session).toBe('Afternoon');
       expect(sundayAdults?.grades).toEqual(
-        expect.arrayContaining(['7', '8', '9', '10', '11', '12'])
+        expect.arrayContaining([
+          'ሰባተኛ ክፍል ከሰዓት',
+          'ስምንተኛ ክፍል ከሰዓት',
+          'ዘጠነኛ ክፍል',
+          'አስረኛ ክፍል',
+          'አስራ አንደኛ ክፍል',
+          'አስራ ሁለተኛ ክፍል',
+        ])
       );
+      expect(sundayAdults?.grades).not.toContain('ሰባተኛ ክፍል');
+      expect(sundayAdults?.grades).not.toContain('ሰባተኛ ክፍል ጥዋት');
     });
 
     it('Part 9 — confirms Grade 7 exists in multiple classes (intentional overlap)', () => {
       const classesOfferingGrade7 = CANONICAL_CLASS_TEMPLATES.filter((t) =>
-        t.grades.includes('7')
+        t.grades.some((grade) => resolveGradeIdentity(grade).gradeNumber === 7)
       );
       expect(classesOfferingGrade7.length).toBe(2);
       const classNames = classesOfferingGrade7.map((c) => c.name);
@@ -62,12 +85,24 @@ describe('YM Task 6 — Class / Session Architecture & Attendance Integration', 
     });
 
     it('Part 3 & 8 — grade alone cannot determine class session', () => {
-      const grade7 = '7';
+      const grade7 = 7;
       const possibleClasses = CANONICAL_CLASS_TEMPLATES.filter((c) =>
-        c.grades.includes(grade7)
+        c.grades.some((grade) => resolveGradeIdentity(grade).gradeNumber === grade7)
       );
       expect(possibleClasses.length).toBeGreaterThan(1);
       // The user must explicitly choose class/session first
+    });
+
+    it('restricts Grade 7 options to the valid stream for Saturday and Sunday afternoon', () => {
+      const saturdayGrades = getClassSessionGradeOptions('Saturday', 'Afternoon');
+      const sundayAfternoonGrades = getClassSessionGradeOptions('Sunday', 'Afternoon');
+
+      expect(saturdayGrades.map((grade) => grade.value)).toContain('ሰባተኛ ክፍል ጥዋት');
+      expect(saturdayGrades.map((grade) => grade.value)).not.toContain('ሰባተኛ ክፍል ከሰዓት');
+      expect(saturdayGrades.find((grade) => grade.number === 7)?.label).toContain('ሰባተኛ ክፍል ጠዋት');
+      expect(saturdayGrades.find((grade) => grade.number === 8)?.label).toContain('ስምንተኛ ክፍል ጠዋት');
+      expect(sundayAfternoonGrades.map((grade) => grade.value)).toContain('ሰባተኛ ክፍል ከሰዓት');
+      expect(sundayAfternoonGrades.map((grade) => grade.value)).not.toContain('ሰባተኛ ክፍል ጥዋት');
     });
   });
 

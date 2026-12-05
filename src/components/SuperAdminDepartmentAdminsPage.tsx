@@ -27,6 +27,8 @@ export default function SuperAdminDepartmentAdminsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [searchTerm, setSearchTerm] = useState("");
+  const [roleFilter, setRoleFilter] = useState<"" | DepartmentRole>("");
 
   const [editingAdmin, setEditingAdmin] = useState<DepartmentAdmin | null>(
     null,
@@ -51,6 +53,19 @@ export default function SuperAdminDepartmentAdminsPage() {
     }),
     [admins],
   );
+  const visibleRoleOptions = useMemo(() => {
+    const query = searchTerm.trim().toLowerCase();
+    return ROLE_OPTIONS.filter((role) => {
+      if (roleFilter && role !== roleFilter) return false;
+      const admin =
+        role === "HR Admin"
+          ? byRole.hr
+          : role === "Education Admin"
+            ? byRole.education
+            : byRole.schedule;
+      return !query || `${role} ${admin?.name || ""} ${admin?.email || ""}`.toLowerCase().includes(query);
+    });
+  }, [byRole, roleFilter, searchTerm]);
 
   async function loadAdmins() {
     setLoading(true);
@@ -189,9 +204,29 @@ export default function SuperAdminDepartmentAdminsPage() {
         </div>
       )}
 
+      <div className="grid gap-3 rounded-2xl border border-gray-100 bg-white p-4 sm:grid-cols-[1fr_auto]">
+        <input
+          type="search"
+          value={searchTerm}
+          onChange={(event) => setSearchTerm(event.target.value)}
+          placeholder="Search department admins by name, email, or role"
+          aria-label="Search department admins"
+          className="rounded-xl border border-gray-300 px-3 py-2 text-sm"
+        />
+        <select
+          value={roleFilter}
+          onChange={(event) => setRoleFilter(event.target.value as "" | DepartmentRole)}
+          aria-label="Filter department admins by role"
+          className="rounded-xl border border-gray-300 bg-white px-3 py-2 text-sm"
+        >
+          <option value="">All admin roles</option>
+          {ROLE_OPTIONS.map((role) => <option key={role} value={role}>{role}</option>)}
+        </select>
+      </div>
+
       {/* Role Cards */}
       <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
-        {ROLE_OPTIONS.map((role) => {
+        {visibleRoleOptions.map((role) => {
           const admin =
             role === "HR Admin"
               ? byRole.hr

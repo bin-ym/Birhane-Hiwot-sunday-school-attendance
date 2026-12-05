@@ -9,7 +9,6 @@ const baseAdminLinks = [
   { label: "Students", href: "/admin/students" },
   { label: "Facilitators", href: "/admin/facilitators" },
   { label: "Reports", href: "/admin/reports" },
-  { label: "Settings", href: "/admin/settings" },
 ];
 
 const hrAdminLinks = [

@@ -22,8 +22,8 @@ import {
 } from "@/lib/constants";
 import { getCurrentEthiopianYear, getAcademicYearLifecycle } from "@/lib/utils";
 import { RBACInspector } from "@/components/auth/RBACInspector";
-import { AttendanceCalendarSettingsTab } from "@/components/settings/AttendanceCalendarSettingsTab";
 import { ClassSessionsSettingsTab } from "@/components/settings/ClassSessionsSettingsTab";
+import { GeneralSettingsTab } from "@/components/settings/GeneralSettingsTab";
 import { EthiopianDatePicker } from "@/components/calendar/EthiopianDatePicker";
 
 interface PeriodState {
@@ -41,10 +41,10 @@ const createDefaultPeriod = (): PeriodState => ({
 });
 
 type SettingsTab =
+  | "general"
   | "academic-registration"
   | "class-sessions"
-  | "security-roles"
-  | "attendance-calendar";
+  | "security-roles";
 
 // Date validation helper for individual classification
 function validateCategoryDates(p: PeriodState): string | null {
@@ -110,7 +110,7 @@ export default function SuperAdminSettingsPage() {
   const router = useRouter();
   const currentEthiopianYear = getCurrentEthiopianYear();
 
-  const [activeTab, setActiveTab] = useState<SettingsTab>("academic-registration");
+  const [activeTab, setActiveTab] = useState<SettingsTab>("general");
   const [selectedYear, setSelectedYear] = useState<number>(currentEthiopianYear);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -296,6 +296,18 @@ export default function SuperAdminSettingsPage() {
         <div className="mt-6 flex flex-wrap gap-2 border-t border-white/10 pt-4">
           <button
             type="button"
+            onClick={() => setActiveTab("general")}
+            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition ${
+              activeTab === "general"
+                ? "bg-white text-indigo-950 shadow-md"
+                : "bg-white/10 text-white hover:bg-white/20"
+            }`}
+          >
+            <Sparkles className="h-4 w-4" />
+            General Settings
+          </button>
+          <button
+            type="button"
             onClick={() => setActiveTab("academic-registration")}
             className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition ${
               activeTab === "academic-registration"
@@ -330,20 +342,10 @@ export default function SuperAdminSettingsPage() {
             <ShieldCheck className="h-4 w-4" />
             Security & Role Permissions Matrix
           </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab("attendance-calendar")}
-            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition ${
-              activeTab === "attendance-calendar"
-                ? "bg-white text-indigo-950 shadow-md"
-                : "bg-white/10 text-white hover:bg-white/20"
-            }`}
-          >
-            <Clock className="h-4 w-4" />
-            Attendance & Calendar Rules
-          </button>
         </div>
       </div>
+
+      {activeTab === "general" && <GeneralSettingsTab />}
 
       {/* ═════════════════════════════════════════════════════════════════════ */}
       {/* TAB 1: ACADEMIC YEAR & REGISTRATION                                   */}
@@ -646,7 +648,23 @@ export default function SuperAdminSettingsPage() {
       {/* TAB 2: CLASS / SESSION ARCHITECTURE                                   */}
       {/* ═════════════════════════════════════════════════════════════════════ */}
       {activeTab === "class-sessions" && (
-        <ClassSessionsSettingsTab />
+        <div className="space-y-5">
+          <div className="flex flex-col gap-3 rounded-2xl border border-indigo-100 bg-indigo-50/60 p-4 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <h2 className="text-sm font-bold text-indigo-950">Class Schedule Records</h2>
+              <p className="mt-1 text-xs text-indigo-800">
+                Manage dated class meetings alongside the shared class/session definitions below.
+              </p>
+            </div>
+            <Link
+              href="/super-admin/schedule"
+              className="inline-flex shrink-0 items-center justify-center rounded-xl bg-indigo-700 px-4 py-2 text-xs font-bold text-white hover:bg-indigo-800"
+            >
+              Open schedule records
+            </Link>
+          </div>
+          <ClassSessionsSettingsTab />
+        </div>
       )}
 
       {/* ═════════════════════════════════════════════════════════════════════ */}
@@ -658,12 +676,6 @@ export default function SuperAdminSettingsPage() {
         </div>
       )}
 
-      {/* ═════════════════════════════════════════════════════════════════════ */}
-      {/* TAB 4: ATTENDANCE & CALENDAR RULES                                    */}
-      {/* ═════════════════════════════════════════════════════════════════════ */}
-      {activeTab === "attendance-calendar" && (
-        <AttendanceCalendarSettingsTab />
-      )}
     </div>
   );
 }

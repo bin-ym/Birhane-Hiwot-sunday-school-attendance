@@ -13,13 +13,12 @@ import {
   formatEthiopianDateAmharic,
   ETHIOPIAN_MONTHS,
 } from "@/lib/utils";
-import { EthiopianAttendanceCalendar } from "@/components/calendar/EthiopianAttendanceCalendar";
 import {
   CheckCircleIcon,
   MinusCircleIcon,
   XCircleIcon,
 } from "@heroicons/react/24/solid";
-import { Calendar, LayoutGrid, Clock, UserCheck } from "lucide-react";
+import { Clock, UserCheck } from "lucide-react";
 
 interface AttendanceTabProps {
   student: Student;
@@ -35,8 +34,6 @@ export default function AttendanceTab({
   handleGenerateReport,
 }: AttendanceTabProps) {
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const [activeView, setActiveView] = useState<"calendar" | "cards">("calendar");
-  const [selectedCalendarDate, setSelectedCalendarDate] = useState<string | null>(null);
 
   // Dynamic attendance calendar mode from system settings
   const [calendarMode, setCalendarMode] = useState<AttendanceCalendarMode>("sundays_only");
@@ -283,30 +280,6 @@ export default function AttendanceTab({
     doc.save(`${student.First_Name}_Attendance_Report.pdf`);
   };
 
-  function formatDateForDisplay(
-    timestamp: string,
-    { includeTime }: { includeTime: boolean },
-  ) {
-    const date = new Date(timestamp);
-    if (isNaN(date.getTime())) return "Invalid date";
-    const options: Intl.DateTimeFormatOptions = {
-      year: "numeric",
-      month: "short",
-      day: "2-digit",
-      ...(includeTime && {
-        hour: "2-digit",
-        minute: "2-digit",
-        second: "2-digit",
-      }),
-    };
-    return date.toLocaleString(undefined, options);
-  }
-
-  // Selected date record for detailed inspection card
-  const selectedRecord = selectedCalendarDate
-    ? attendanceMap[selectedCalendarDate]
-    : null;
-
   return (
     <div className="space-y-6">
       {/* ─── Top Control Header ─── */}
@@ -325,34 +298,6 @@ export default function AttendanceTab({
         </div>
 
         <div className="flex items-center gap-2">
-          {/* View toggle (Calendar vs Cards) */}
-          <div className="flex bg-gray-100 p-1 rounded-xl text-xs font-semibold">
-            <button
-              type="button"
-              onClick={() => setActiveView("calendar")}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg transition ${
-                activeView === "calendar"
-                  ? "bg-white text-indigo-900 shadow-xs"
-                  : "text-gray-600 hover:text-gray-900"
-              }`}
-            >
-              <Calendar className="h-3.5 w-3.5" />
-              <span>የኢትዮጵያ ካሌንደር (Calendar)</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveView("cards")}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg transition ${
-                activeView === "cards"
-                  ? "bg-white text-indigo-900 shadow-xs"
-                  : "text-gray-600 hover:text-gray-900"
-              }`}
-            >
-              <LayoutGrid className="h-3.5 w-3.5" />
-              <span>የወራት ዝርዝር (Cards)</span>
-            </button>
-          </div>
-
           {handleGenerateReport && (
             <button
               type="button"
@@ -385,154 +330,68 @@ export default function AttendanceTab({
         </div>
       </div>
 
-      {/* ─── PRIMARY VIEW: ETHIOPIAN ATTENDANCE CALENDAR ─── */}
-      {activeView === "calendar" ? (
-        <div className="space-y-4">
-          <EthiopianAttendanceCalendar
-            year={numericYear}
-            mode={calendarMode}
-            classMeetingDay={classMeetingDay}
-            classSessionName={student.classSessionName}
-            scheduleStartDate={period?.startDate}
-            scheduleEndDate={period?.endDate}
-            attendanceRecords={attendanceRecords}
-            selectedDate={selectedCalendarDate}
-            onSelectDate={(d) => setSelectedCalendarDate(d)}
-          />
-
-          {/* Selected Date Inspection Card */}
-          {selectedCalendarDate && (
-            <div className="p-4 rounded-2xl border border-indigo-100 bg-indigo-50/50 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs">
-              <div className="space-y-1">
-                <p className="font-bold text-indigo-950 text-sm">
-                  የተመረጠው ቀን: {selectedCalendarDate}
-                </p>
-                <div className="flex items-center gap-3 text-gray-600">
-                  <span>
-                    ሁኔታ:{" "}
-                    <span
-                      className={`font-bold ${
-                        selectedRecord?.present
-                          ? "text-emerald-700"
-                          : selectedRecord?.hasPermission
-                          ? "text-amber-700"
-                          : "text-rose-700"
-                      }`}
-                    >
-                      {selectedRecord?.present
-                        ? "ተገኝቷል (Present)"
-                        : selectedRecord?.hasPermission
-                        ? "ፈቃድ (Permission)"
-                        : "ቀሪ (Absent)"}
-                    </span>
-                  </span>
-                  {selectedRecord?.markedBy && (
-                    <span>መዝጋቢ: {selectedRecord.markedBy}</span>
-                  )}
-                  {selectedRecord?.reason && (
-                    <span>ምክንያት: {selectedRecord.reason}</span>
-                  )}
-                </div>
-              </div>
-
-              {selectedRecord?.timestamp && (
-                <span className="text-gray-400">
-                  የተመዘገበበት: {formatDateForDisplay(selectedRecord.timestamp, { includeTime: true })}
-                </span>
-              )}
-            </div>
-          )}
-        </div>
+      {Object.keys(daysByMonth).length === 0 ? (
+        <p className="rounded-xl bg-gray-50 p-8 text-center text-gray-600">
+          No valid attendance sessions found for {student.Academic_Year} under active schedule boundaries.
+        </p>
       ) : (
-        /* ─── SECONDARY VIEW: MONTH-BY-MONTH OVERVIEW CARDS ─── */
-        <div className="overflow-x-auto">
-          {Object.keys(daysByMonth).length === 0 ? (
-            <p className="text-gray-600 p-8 text-center bg-gray-50 rounded-xl">
-              No valid attendance sessions found for {student.Academic_Year} under active schedule boundaries.
-            </p>
-          ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-6">
-              {Object.entries(daysByMonth).map(([monthName, dates]) => (
-                <div
-                  key={monthName}
-                  className="bg-white border border-gray-200 rounded-2xl shadow-xs p-5 hover:border-indigo-200 transition space-y-3"
-                >
-                  <div className="flex items-center justify-between border-b border-gray-100 pb-2">
-                    <h3 className="text-base font-bold text-gray-800">
-                      {monthName}
-                    </h3>
-                    <span className="text-xs font-semibold text-gray-400">
-                      {dates.length} sessions
-                    </span>
-                  </div>
+        <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 md:grid-cols-3">
+          {Object.entries(daysByMonth).map(([monthName, dates]) => (
+            <div
+              key={monthName}
+              className="space-y-3 rounded-2xl border border-gray-200 bg-white p-5 shadow-xs transition hover:border-indigo-200"
+            >
+              <div className="flex items-center justify-between border-b border-gray-100 pb-2">
+                <h3 className="text-base font-bold text-gray-800">{monthName}</h3>
+                <span className="text-xs font-semibold text-gray-400">{dates.length} sessions</span>
+              </div>
+              <div className="grid max-h-72 grid-cols-1 gap-2 overflow-y-auto pr-1">
+                {dates.map((dateStr) => {
+                  const record = attendanceMap[dateStr];
+                  const [dayText, monthNameText, yearText] = dateStr.split(" ");
+                  const gregorianDate = ethiopianToGregorian(
+                    parseInt(yearText, 10),
+                    ETHIOPIAN_MONTHS.indexOf(monthNameText) + 1,
+                    parseInt(dayText, 10),
+                  );
+                  const status = gregorianDate > currentDate
+                    ? "Upcoming"
+                    : record?.present
+                      ? "Present"
+                      : record?.hasPermission
+                        ? "Permission"
+                        : "Absent";
+                  const statusStyles = status === "Present"
+                    ? "text-emerald-700"
+                    : status === "Permission"
+                      ? "text-amber-700"
+                      : status === "Upcoming"
+                        ? "text-gray-400"
+                        : "text-rose-700";
+                  const statusIcon = status === "Present"
+                    ? <CheckCircleIcon className="h-5 w-5 text-emerald-600" />
+                    : status === "Permission"
+                      ? <MinusCircleIcon className="h-5 w-5 text-amber-500" />
+                      : status === "Upcoming"
+                        ? <Clock className="h-4 w-4 text-gray-300" />
+                        : <XCircleIcon className="h-5 w-5 text-rose-600" />;
 
-                  <div className="grid grid-cols-1 gap-2 max-h-72 overflow-y-auto pr-1">
-                    {dates.map((dateStr) => {
-                      const record = attendanceMap[dateStr];
-                      const parts = dateStr.split(" ");
-                      const day = parseInt(parts[0], 10);
-                      const monthIndex = ETHIOPIAN_MONTHS.indexOf(parts[1]) + 1;
-                      const year = parseInt(parts[2], 10);
-                      const gregorianDate = ethiopianToGregorian(year, monthIndex, day);
-
-                      let status = "";
-                      let statusStyles = "";
-                      let statusIcon: React.ReactNode = null;
-
-                      if (gregorianDate > currentDate) {
-                        status = "Upcoming";
-                        statusStyles = "text-gray-400";
-                        statusIcon = <Clock className="w-4 h-4 text-gray-300" />;
-                      } else if (record) {
-                        status = record.present
-                          ? "Present"
-                          : record.hasPermission
-                          ? "Permission"
-                          : "Absent";
-                        statusStyles =
-                          status === "Present"
-                            ? "text-emerald-700"
-                            : status === "Permission"
-                            ? "text-amber-700"
-                            : "text-rose-700";
-                        statusIcon =
-                          status === "Present" ? (
-                            <CheckCircleIcon className="w-5 h-5 text-emerald-600" />
-                          ) : status === "Permission" ? (
-                            <MinusCircleIcon className="w-5 h-5 text-amber-500" />
-                          ) : (
-                            <XCircleIcon className="w-5 h-5 text-rose-600" />
-                          );
-                      } else {
-                        status = "Absent";
-                        statusStyles = "text-rose-600";
-                        statusIcon = (
-                          <XCircleIcon className="w-5 h-5 text-rose-500" />
-                        );
-                      }
-
-                      return (
-                        <div
-                          key={dateStr}
-                          className="flex items-center justify-between p-2.5 bg-gray-50/70 rounded-xl border border-gray-100 text-xs"
-                        >
-                          <div className="flex items-center gap-2">
-                            {statusIcon}
-                            <span className="font-semibold text-gray-800">
-                              {dateStr}
-                            </span>
-                          </div>
-                          <span className={`font-bold text-[11px] ${statusStyles}`}>
-                            {status}
-                          </span>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              ))}
+                  return (
+                    <div
+                      key={dateStr}
+                      className="flex items-center justify-between rounded-xl border border-gray-100 bg-gray-50/70 p-2.5 text-xs"
+                    >
+                      <div className="flex items-center gap-2">
+                        {statusIcon}
+                        <span className="font-semibold text-gray-800">{dateStr}</span>
+                      </div>
+                      <span className={`text-[11px] font-bold ${statusStyles}`}>{status}</span>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
-          )}
+          ))}
         </div>
       )}
 

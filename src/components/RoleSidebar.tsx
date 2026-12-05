@@ -1,7 +1,5 @@
 "use client";
-import { useSidebar } from "./SidebarProvider";
 import Link from "next/link";
-import LogoutButton from "./LogoutButton";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
 
@@ -127,9 +125,6 @@ function SidebarNavPanel({
         })}
       </nav>
 
-      <div className="shrink-0 border-t border-white/10 bg-black/25 p-3.5">
-        <LogoutButton />
-      </div>
     </aside>
   );
 }

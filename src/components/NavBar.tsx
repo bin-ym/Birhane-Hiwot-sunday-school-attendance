@@ -6,6 +6,8 @@ import Image from "next/image";
 import { NotificationBell } from "./NotificationBell";
 import { useSession, signOut } from "next-auth/react";
 import { usePathname } from "next/navigation";
+import Link from "next/link";
+import { LogOut, Settings, UserRound } from "lucide-react";
 
 function getRoleBadgeClass(role?: string): string {
   if (!role) return "bg-gray-100 text-gray-700 border-gray-200";
@@ -47,6 +49,10 @@ export default function NavBar({ showSidebarButton = true }) {
   const pathname = usePathname();
 
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
+  const [institution, setInstitution] = useState({
+    name: "Birhane Hiwot Sunday School",
+    logoUrl: "/logo.png",
+  });
   const dropdownRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
 
@@ -96,6 +102,37 @@ export default function NavBar({ showSidebarButton = true }) {
   const userEmail = user?.email || "";
   const userRole = (user as any)?.role || "Authenticated User";
   const initials = getUserInitials(user?.name, user?.email);
+  const settingsHref =
+    userRole === "Super Admin"
+      ? "/super-admin/settings"
+      : userRole === "HR Admin" || userRole === "Education Admin"
+        ? "/admin/settings"
+        : null;
+
+  useEffect(() => {
+    if (!session) return;
+    let active = true;
+    fetch("/api/v1/settings/general")
+      .then(async (response) => {
+        if (!response.ok) throw new Error("Failed to load institution branding settings.");
+        return response.json();
+      })
+      .then((settings) => {
+        if (!active) return;
+        setInstitution({
+          name: typeof settings.institutionName === "string" && settings.institutionName.trim()
+            ? settings.institutionName
+            : "Birhane Hiwot Sunday School",
+          logoUrl: typeof settings.logoUrl === "string" && settings.logoUrl.trim()
+            ? settings.logoUrl
+            : "/logo.png",
+        });
+      })
+      .catch((error) => console.error("Could not load institution branding:", error));
+    return () => {
+      active = false;
+    };
+  }, [session]);
 
   const handleLogout = async () => {
     closeDropdown();
@@ -106,15 +143,16 @@ export default function NavBar({ showSidebarButton = true }) {
     <nav className="sticky top-0 z-40 flex h-[var(--app-navbar-height)] items-center justify-between bg-gradient-to-r from-blue-800 to-green-700 px-4 text-white shadow-md sm:px-6">
       <div className="flex items-center gap-3 min-w-0">
         <Image
-          src="/logo.png"
-          alt="Birhane Hiwot Logo"
+          src={institution.logoUrl}
+          alt={`${institution.name} Logo`}
           width={36}
           height={36}
+          unoptimized
           className="rounded-full bg-white p-0.5 shrink-0 shadow-sm"
           priority
         />
         <h1 className="text-base sm:text-lg md:text-xl font-bold truncate max-w-xs sm:max-w-md md:max-w-full tracking-tight">
-          Birhane Hiwot Sunday School
+          {institution.name}
         </h1>
       </div>
 
@@ -214,26 +252,33 @@ export default function NavBar({ showSidebarButton = true }) {
 
                 {/* Dropdown Menu Items */}
                 <div className="pt-1">
+                  <Link
+                    href="/profile"
+                    role="menuitem"
+                    onClick={closeDropdown}
+                    className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm font-semibold text-gray-700 hover:bg-gray-50 focus:bg-gray-50 focus:outline-none"
+                  >
+                    <UserRound className="h-4 w-4 shrink-0" />
+                    User Profile
+                  </Link>
+                  {settingsHref && (
+                    <Link
+                      href={settingsHref}
+                      role="menuitem"
+                      onClick={closeDropdown}
+                      className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm font-semibold text-gray-700 hover:bg-gray-50 focus:bg-gray-50 focus:outline-none"
+                    >
+                      <Settings className="h-4 w-4 shrink-0" />
+                      Settings
+                    </Link>
+                  )}
                   <button
                     type="button"
                     role="menuitem"
                     onClick={handleLogout}
                     className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm font-semibold text-red-600 hover:bg-red-50 transition-colors focus:bg-red-50 focus:outline-none"
                   >
-                    <svg
-                      className="h-4 w-4 shrink-0"
-                      fill="none"
-                      stroke="currentColor"
-                      viewBox="0 0 24 24"
-                      aria-hidden="true"
-                    >
-                      <path
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        strokeWidth="2"
-                        d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"
-                      />
-                    </svg>
+                    <LogOut className="h-4 w-4 shrink-0" />
                     Sign Out
                   </button>
                 </div>
