@@ -336,6 +336,15 @@ export default function AttendanceSection() {
         throw new Error(responseData.message || "Failed to submit attendance");
       }
 
+      if (responseData.sheetSync?.synced === false) {
+        const syncMessage =
+          responseData.sheetSync.message ||
+          "Attendance was saved, but Google Sheets sync failed.";
+        setError(syncMessage);
+        toast.error(syncMessage);
+        return;
+      }
+
       toast.success("Attendance submitted successfully!");
       setAttendance([]);
     } catch (err) {

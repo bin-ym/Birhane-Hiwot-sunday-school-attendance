@@ -20,6 +20,8 @@ import {
   detectCalendarType,
 } from "@/lib/attendanceService";
 import { isAttendanceAllowedForStudent } from "@/lib/studentLifecycleService";
+import { syncAttendanceToGoogleSheet } from "@/lib/googleAttendanceSync";
+import type { AttendanceSheetEntry } from "@/lib/googleAttendanceSync";
 
 export async function OPTIONS(req: NextRequest) {
   return handleCorsPreflight(req);
@@ -605,6 +607,58 @@ export async function POST(req: NextRequest) {
       },
       { ttlMs: 15_000, waitMs: 10_000 },
     );
+
+    const studentById = new Map(
+      studentDocs.map((student) => [student._id.toString(), student]),
+    );
+    const studentByUniqueId = new Map(
+      studentDocs.map((student) => [student.Unique_ID, student]),
+    );
+    const sheetEntries: AttendanceSheetEntry[] = attendance.map((record: any) => {
+      const student =
+        studentById.get(String(record.studentId)) ||
+        studentByUniqueId.get(String(record.studentId));
+      return {
+        studentId: student?._id.toString() || String(record.studentId),
+        uniqueId: student?.Unique_ID,
+        firstName: student?.First_Name,
+        fatherName: student?.Father_Name,
+        grandfatherName: student?.Grandfather_Name,
+        date: record.date || date,
+        calendar: record.calendar || calendar,
+        present: record.present,
+        hasPermission: record.hasPermission ?? false,
+        reason: record.reason || "",
+        markedBy:
+          record.markedBy ||
+          token.name ||
+          token.email ||
+          "Attendance Facilitator",
+        timestamp: record.timestamp || timestamp,
+        grade: record.grade || student?.Grade,
+        classSessionId: record.classSessionId || effectiveClassSessionId,
+        scheduleSessionId:
+          record.scheduleSessionId || effectiveScheduleId,
+      };
+    });
+
+    let sheetSync: { synced: boolean; rows?: number; message?: string };
+    try {
+      const rows = await withLock(
+        "lock:google-sheet:attendance",
+        () => syncAttendanceToGoogleSheet(sheetEntries),
+        { ttlMs: 60_000, waitMs: 10_000 },
+      );
+      sheetSync = { synced: true, rows };
+    } catch (sheetError) {
+      console.error("Attendance was saved but Google Sheets sync failed:", sheetError);
+      sheetSync = {
+        synced: false,
+        message:
+          "Attendance was saved, but Google Sheets sync failed. Check the sheet permissions and retry the submission.",
+      };
+    }
+
     // Audit log
     logAudit({
       action: "update",
@@ -632,6 +686,7 @@ export async function POST(req: NextRequest) {
         success: true,
         insertedCount: result.upsertedCount,
         updatedCount: result.modifiedCount,
+        sheetSync,
       },
       { status: 200, headers: cors },
     );

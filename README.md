@@ -62,6 +62,7 @@ npm run seed:excel:dry
 | Path | Description |
 |---|---|
 | [`docs/PROJECT_DOCUMENTATION.md`](docs/PROJECT_DOCUMENTATION.md) | Master comprehensive technical architecture & domain guide |
+| [`docs/google-sheets-attendance-sync.md`](docs/google-sheets-attendance-sync.md) | Google Sheets attendance sync setup and worksheet format |
 | [`docs/qa/TEST-CASES.md`](docs/qa/TEST-CASES.md) | QA test case catalog (173 test cases) |
 | [`docs/qa/Birhane-Hiwot-API.postman_collection.json`](docs/qa/Birhane-Hiwot-API.postman_collection.json) | Postman collection covering all 38 endpoints |
 | [`docs/qa/Birhane-Hiwot.postman_environment.json`](docs/qa/Birhane-Hiwot.postman_environment.json) | Postman environment preset |

@@ -1,9 +1,11 @@
 // src/lib/googleAuth.ts
 import { JWT } from "google-auth-library";
 
-const SCOPES = ["https://www.googleapis.com/auth/spreadsheets.readonly"];
+const READ_ONLY_SCOPES = ["https://www.googleapis.com/auth/spreadsheets.readonly"];
 
-export async function createAuth() {
+export async function createAuth(
+  scopes: string[] = READ_ONLY_SCOPES,
+) {
   if (process.env.GOOGLE_SERVICE_ACCOUNT_JSON) {
     const serviceAccount = JSON.parse(process.env.GOOGLE_SERVICE_ACCOUNT_JSON);
 
@@ -11,7 +13,7 @@ export async function createAuth() {
       email: serviceAccount.client_email,
       key: serviceAccount.private_key.replace(/\\n/g, "\n"),
       keyId: serviceAccount.private_key_id,
-      scopes: SCOPES,
+      scopes,
     });
   }
 
@@ -24,7 +26,7 @@ export async function createAuth() {
       email: clientEmail,
       key: privateKey.replace(/\\n/g, "\n"),
       keyId: privateKeyId,
-      scopes: SCOPES,
+      scopes,
     });
   }
 
