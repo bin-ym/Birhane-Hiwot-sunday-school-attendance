@@ -21,5 +21,6 @@ export const config = {
     "/education-admin/:path*",
     "/facilitator/:path*",
     "/schedule/:path*",
+    "/student",
   ],
 };

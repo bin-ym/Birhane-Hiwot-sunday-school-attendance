@@ -48,6 +48,9 @@ backups/
 # GitNexus local metadata
 .gitnexus/
 
+# Duplicate local GitNexus skill copies
+/.claude/skills/gitnexus-*/
+
 # debug
 npm-debug.log*
 yarn-debug.log*

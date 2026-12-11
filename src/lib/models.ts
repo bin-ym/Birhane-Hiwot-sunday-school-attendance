@@ -215,7 +215,8 @@ export type UserRole =
   | "Attendance Facilitator"
   | "Education Facilitator"
   | "Schedule Manager"
-  | "Teacher";
+  | "Teacher"
+  | "Student";
 
 export interface RoleDocument {
   _id?: ObjectId;
@@ -247,6 +248,8 @@ export interface User {
   password: string;
   name?: string;
   role: UserRole;
+  studentId?: string;
+  uniqueId?: string;
   grade?: string | string[]; // for Attendance Facilitator/Education Facilitator
   assignedSubjects?: string[]; // Arrays of _ids or names of subjects assigned to a Teacher
   canAddStudent?: boolean; // Determines if the HR Facilitator has allowed them to create students

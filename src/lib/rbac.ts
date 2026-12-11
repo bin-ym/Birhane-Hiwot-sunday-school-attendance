@@ -8,6 +8,7 @@ export const CURRENT_ROLE_VALUES: UserRole[] = [
   "Education Facilitator",
   "Schedule Manager",
   "Teacher",
+  "Student",
 ];
 
 export const ROLE_ALIASES: Record<string, UserRole> = {
@@ -399,6 +400,7 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> =
     "schedule:view",
     "subject:view",
   ],
+  "Student": [],
 };
 
 /**
@@ -442,6 +444,10 @@ export function isPathAuthorizedForRole(path: string, role: unknown): boolean {
   const normalizedRole = normalizeRole(role);
   if (!normalizedRole || !path) {
     return false;
+  }
+
+  if (path.startsWith("/student")) {
+    return normalizedRole === "Student";
   }
 
   const adminPrefixes = [

@@ -2,7 +2,7 @@ import { AuthOptions } from "next-auth";
 import CredentialsProvider from "next-auth/providers/credentials";
 import bcrypt from "bcryptjs";
 import { getDb } from "@/lib/mongodb";
-import { User } from "@/lib/models";
+import { User, UserRole } from "@/lib/models";
 
 function escapeRegex(s: string) {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -27,10 +27,17 @@ export const authOptions: AuthOptions = {
         }
 
         const db = await getDb();
-        // Case-insensitive email match (production DB may differ in casing from the form).
-        const userFromDb = await db.collection<User>("users").findOne({
-          email: { $regex: new RegExp(`^${escapeRegex(email)}$`, "i") },
-        });
+        const isStudent = /^[A-Za-z0-9_-]+$/.test(email);
+        const userFromDb = await db.collection<User>("users").findOne(
+          isStudent
+            ? {
+                $or: [
+                  { uniqueId: { $regex: new RegExp(`^${escapeRegex(email)}$`, "i") } },
+                  { email: { $regex: new RegExp(`^${escapeRegex(email)}$`, "i") } },
+                ],
+              }
+            : { email: { $regex: new RegExp(`^${escapeRegex(email)}$`, "i") } },
+        );
 
         if (!userFromDb) {
           return null;
@@ -49,6 +56,8 @@ export const authOptions: AuthOptions = {
             role: userFromDb.role,
             grade: userFromDb.grade,
             canAddStudent: userFromDb.canAddStudent,
+            studentId: userFromDb.studentId,
+            uniqueId: userFromDb.uniqueId,
           };
         }
 
@@ -77,6 +86,8 @@ export const authOptions: AuthOptions = {
             token.role = dbUser.role;
             token.grade = dbUser.grade;
             token.canAddStudent = dbUser.canAddStudent ?? false;
+            token.studentId = dbUser.studentId;
+            token.uniqueId = dbUser.uniqueId;
           }
         } catch {
           // Keep existing token values if refresh fails
@@ -87,10 +98,20 @@ export const authOptions: AuthOptions = {
     },
     async session({ session, token }) {
       if (token && session.user) {
-        session.user.id = token.id;
-        session.user.role = token.role;
-        session.user.grade = token.grade;
-        session.user.canAddStudent = token.canAddStudent;
+        const sessionUser = session.user as typeof session.user & {
+          id: string;
+          role: UserRole;
+          grade?: string | string[];
+          canAddStudent?: boolean;
+          studentId?: string;
+          uniqueId?: string;
+        };
+        sessionUser.id = token.id;
+        sessionUser.role = token.role;
+        sessionUser.grade = token.grade;
+        sessionUser.canAddStudent = token.canAddStudent;
+        sessionUser.studentId = token.studentId;
+        sessionUser.uniqueId = token.uniqueId;
       }
       return session;
     },

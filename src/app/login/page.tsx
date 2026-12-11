@@ -6,6 +6,7 @@ import { useState, useEffect } from "react";
 import { signIn, useSession } from "next-auth/react";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
+import Link from "next/link";
 
 export default function LoginPage() {
   const { data: session, status } = useSession();
@@ -34,6 +35,8 @@ export default function LoginPage() {
         router.replace("/facilitator/dashboard");
       } else if (session.user.role === "Schedule Manager") {
         router.replace("/schedule");
+      } else if (session.user.role === "Student") {
+        router.replace("/student");
       }
     }
   }, [status, session, router]);
@@ -163,14 +166,14 @@ export default function LoginPage() {
                 htmlFor="email"
                 className="block mb-1.5 text-sm font-medium text-gray-700"
               >
-                Email
+                Email or Student ID
               </label>
 
               <input
                 id="email"
-                type="email"
-                placeholder="Email"
-                autoComplete="email"
+                type="text"
+                placeholder="Email or Student ID"
+                autoComplete="username"
                 className="w-full p-3 sm:p-4 border border-gray-300 rounded-lg text-responsive focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none transition-all"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
@@ -325,6 +328,12 @@ export default function LoginPage() {
               </div>
             )}
           </form>
+          <Link
+            href="/student/activate"
+            className="mt-5 block text-center text-sm font-semibold text-blue-700 hover:text-blue-900"
+          >
+            Student? Activate your account
+          </Link>
         </div>
       </div>
     </div>

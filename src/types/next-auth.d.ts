@@ -10,6 +10,8 @@ declare module "next-auth" {
       role: UserRole;
       grade?: string | string[];
       canAddStudent?: boolean;
+      studentId?: string;
+      uniqueId?: string;
     } & DefaultSession["user"];
   }
 
@@ -18,6 +20,8 @@ declare module "next-auth" {
     role: UserRole;
     grade?: string | string[];
     canAddStudent?: boolean;
+    studentId?: string;
+    uniqueId?: string;
   }
 }
 
@@ -28,5 +32,7 @@ declare module "next-auth/jwt" {
     role: UserRole;
     grade?: string | string[];
     canAddStudent?: boolean;
+    studentId?: string;
+    uniqueId?: string;
   }
 }
