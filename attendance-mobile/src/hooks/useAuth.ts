@@ -7,7 +7,6 @@ import {
   saveSettings,
 } from "../lib/settings";
 import { loginMobile } from "../lib/api";
-import { pullStudents, syncPendingAttendance } from "../lib/sync";
 
 export function useAuth() {
   const [user, setUser] = useState<MobileUser | null>(null);
@@ -25,6 +24,11 @@ export function useAuth() {
 
   const login = useCallback(
     async (url: string, email: string, password: string) => {
+      if (typeof navigator !== "undefined" && !navigator.onLine) {
+        throw new Error(
+          "Internet connection is required to sign in. Please connect and try again.",
+        );
+      }
       const cleanUrl = url.trim().replace(/\/$/, "");
       const { token, user: loggedInUser } = await loginMobile(
         cleanUrl,
@@ -38,12 +42,6 @@ export function useAuth() {
       });
       setServerUrl(cleanUrl);
       setUser(loggedInUser);
-      try {
-        await pullStudents();
-        await syncPendingAttendance();
-      } catch {
-        // offline login is allowed — students sync when online
-      }
       return loggedInUser;
     },
     [],

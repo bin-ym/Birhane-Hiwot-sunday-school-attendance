@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Html5Qrcode } from "html5-qrcode";
-import type { CachedStudent } from "../types";
+import type { StudentRecord } from "../types";
 
 export type ScanResult =
   | {
       success: true;
-      student: CachedStudent;
+      student: StudentRecord;
       isAlreadyMarked: boolean;
       time: string;
     }
@@ -291,8 +291,8 @@ export default function QRScanner({ onProcessScan, onClose }: QRScannerProps) {
                     <ul className="list-disc list-inside space-y-1 text-slate-600">
                       <li>Ensure the student belongs to your assigned grade.</li>
                       <li>
-                        If you are offline, connect online and tap <strong>Sync</strong> to
-                        download recent student records.
+                        Ensure you are connected to the internet and tap{" "}
+                        <strong>Refresh</strong> to load the latest student records.
                       </li>
                       <li>Verify the student is registered on the main web portal.</li>
                     </ul>

@@ -273,6 +273,10 @@ export default function AttendanceSection() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (typeof navigator !== "undefined" && !navigator.onLine) {
+      toast.error("You are offline. Internet connection is required to submit attendance.");
+      return;
+    }
     if (isNoClass) {
       toast.error("Cannot record attendance: No class session is scheduled for this grade on this date.");
       return;

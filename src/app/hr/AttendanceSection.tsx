@@ -54,13 +54,29 @@ export default function AttendanceSection() {
 
   useEffect(() => {
     if (typeof window === "undefined") return;
-    if (!("serviceWorker" in navigator)) return;
-
-    navigator.serviceWorker
-      .register("/sw-attendance.js", { scope: "/facilitator/" })
-      .catch((err) => {
-        console.error("Failed to register attendance service worker:", err);
-      });
+    // Enforce online-only behavior: unregister any legacy attendance service worker and clear caches
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker
+        .getRegistrations()
+        .then((registrations) => {
+          registrations.forEach((registration) => {
+            if (registration.active?.scriptURL.includes("sw-attendance.js")) {
+              void registration.unregister();
+            }
+          });
+        })
+        .catch(() => {});
+    }
+    if ("caches" in window) {
+      caches
+        .keys()
+        .then((keys) => {
+          keys
+            .filter((key) => key.startsWith("bh-attendance-"))
+            .forEach((key) => void caches.delete(key));
+        })
+        .catch(() => {});
+    }
   }, []);
 
   useEffect(() => {
@@ -301,6 +317,10 @@ export default function AttendanceSection() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (typeof navigator !== "undefined" && !navigator.onLine) {
+      toast.error("You are offline. Internet connection is required to submit attendance.");
+      return;
+    }
     if (isNoClass) {
       toast.error("Attendance cannot be submitted: No class is scheduled.");
       return;

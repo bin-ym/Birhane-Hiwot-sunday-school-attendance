@@ -1,8 +1,8 @@
 import { useState } from "react";
-import type { AttendanceRecord, CachedStudent } from "../types";
+import type { AttendanceRecord, StudentRecord } from "../types";
 
 interface StudentCardProps {
-  student: CachedStudent;
+  student: StudentRecord;
   record?: AttendanceRecord;
   disabled?: boolean;
   onTogglePresent: () => void;

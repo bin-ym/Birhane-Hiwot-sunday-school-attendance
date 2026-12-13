@@ -2,6 +2,7 @@
 
 import "./globals.css";
 import NavBar from "@/components/NavBar";
+import OnlineStatusBanner from "@/components/OnlineStatusBanner";
 import { SidebarProvider } from "@/components/SidebarProvider";
 import ClientSessionProvider from "@/components/ClientSessionProvider";
 
@@ -24,10 +25,11 @@ export default function RootLayout({
         <ClientSessionProvider>
           <SidebarProvider>
             <div className="flex min-h-screen flex-col">
+              <OnlineStatusBanner />
               <NavBar />
-              <main className="flex min-h-0 w-full max-w-none flex-1 flex-col md:min-h-[calc(100vh-var(--app-navbar-height))]">
+              <div className="flex min-h-0 w-full max-w-none flex-1 flex-col md:min-h-[calc(100vh-var(--app-navbar-height))]">
                 {children}
-              </main>
+              </div>
             </div>
           </SidebarProvider>
         </ClientSessionProvider>

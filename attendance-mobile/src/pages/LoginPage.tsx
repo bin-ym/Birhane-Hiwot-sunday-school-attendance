@@ -352,7 +352,7 @@ export default function LoginPage({ defaultServerUrl, onLogin }: LoginPageProps)
 
         <div className="mt-5 pt-4 border-t border-slate-100 text-center">
           <p className="text-xs text-slate-400 font-medium">
-            🔒 Offline-ready • Auto-syncs when online
+            🌐 Online-only • Live server connection required
           </p>
         </div>
       </div>

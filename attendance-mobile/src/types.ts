@@ -6,7 +6,7 @@ export interface MobileUser {
   grade?: string | string[];
 }
 
-export interface CachedStudent {
+export interface StudentRecord {
   id: string;
   uniqueId: string;
   firstName: string;
@@ -25,21 +25,10 @@ export interface AttendanceRecord {
   reason: string;
   markedBy: string;
   timestamp: string;
-  synced: boolean;
-}
-
-export interface SyncQueueItem {
-  id?: number;
-  date: string;
-  payload: string;
-  createdAt: string;
-  attempts: number;
-  lastError?: string;
 }
 
 export interface AppSettings {
   serverUrl: string;
   token: string;
   userJson: string;
-  studentsCachedAt?: string;
 }

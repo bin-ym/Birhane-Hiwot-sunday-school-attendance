@@ -183,7 +183,7 @@ export default function NavBar({
                         online ? "bg-green-500" : "bg-amber-500"
                       }`}
                     />
-                    {online ? "Online (Connected)" : "Offline Mode"}
+                    {online ? "Online (Connected)" : "Offline (Internet Required)"}
                   </span>
                 </div>
                 {grades.length > 0 && (
@@ -226,9 +226,9 @@ export default function NavBar({
                   >
                     <span className="flex items-center gap-2">
                       <span className="text-sm">🔄</span>
-                      <span>Sync Data Now</span>
+                      <span>Refresh Live Data</span>
                     </span>
-                    {syncing && <span className="text-[11px] text-blue-600">Syncing...</span>}
+                    {syncing && <span className="text-[11px] text-blue-600">Loading...</span>}
                   </button>
                 )}
 
