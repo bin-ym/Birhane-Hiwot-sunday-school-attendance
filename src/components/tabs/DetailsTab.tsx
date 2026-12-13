@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useCallback } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { toast } from "react-hot-toast";
 import { Student, ClassSession } from "@/lib/models";
 import { getGradeLabel, GRADE_OPTIONS } from "@/lib/constants";
@@ -373,9 +374,12 @@ export default function DetailsTab({
           <div className="border-t border-gray-100 pt-5">
             {localQR ? (
               <div className="flex flex-col items-center">
-                <img
+                <Image
                   src={localQR.startsWith("data:") ? localQR : `/api/v1/students/${student._id}/qr`}
                   alt="Student QR Code"
+                  width={160}
+                  height={160}
+                  unoptimized
                   className="w-40 h-40 border border-gray-200 rounded-xl p-2 bg-white shadow-2xs"
                 />
                 <p className="text-[11px] text-gray-500 mt-2 font-medium">

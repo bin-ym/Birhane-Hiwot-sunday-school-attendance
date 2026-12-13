@@ -175,6 +175,7 @@ export default function LoginPage({ defaultServerUrl, onLogin }: LoginPageProps)
             </label>
             <input
               type="email"
+              aria-label="Email Address"
               required
               autoCapitalize="none"
               autoCorrect="off"
@@ -192,6 +193,7 @@ export default function LoginPage({ defaultServerUrl, onLogin }: LoginPageProps)
             <div className="relative">
               <input
                 type={showPassword ? "text" : "password"}
+                aria-label="Password"
                 required
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
@@ -242,6 +244,7 @@ export default function LoginPage({ defaultServerUrl, onLogin }: LoginPageProps)
                   </label>
                   <input
                     type="url"
+                    aria-label="Backend Server URL"
                     value={serverUrl}
                     onChange={(e) => {
                       setServerUrl(e.target.value);
