@@ -12,21 +12,33 @@ const ALLOWED_ORIGIN_PATTERNS = [
   /^ionic:\/\/localhost$/,
 ];
 
-export function getCorsHeaders(origin: string | null = null): Record<string, string> {
-  const allowed =
-    origin &&
-    (ALLOWED_ORIGIN_PATTERNS.some((p) => p.test(origin)) ||
-      (process.env.APP_URL && origin === process.env.APP_URL) ||
-      (process.env.MOBILE_APP_ORIGIN && origin === process.env.MOBILE_APP_ORIGIN))
-      ? origin
-      : "*";
+function isAllowedOrigin(origin: string | null): origin is string {
+  if (!origin) return false;
+  if (ALLOWED_ORIGIN_PATTERNS.some((p) => p.test(origin))) return true;
+  if (process.env.APP_URL && origin === process.env.APP_URL) return true;
+  if (process.env.MOBILE_APP_ORIGIN && origin === process.env.MOBILE_APP_ORIGIN) {
+    return true;
+  }
+  if (process.env.NEXTAUTH_URL && origin === process.env.NEXTAUTH_URL) return true;
+  if (process.env.VERCEL_URL && origin === `https://${process.env.VERCEL_URL}`) {
+    return true;
+  }
+  return false;
+}
 
-  return {
-    "Access-Control-Allow-Origin": allowed,
+export function getCorsHeaders(origin: string | null = null): Record<string, string> {
+  const headers: Record<string, string> = {
     "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS, PATCH",
     "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Requested-With",
-    "Access-Control-Allow-Credentials": "true",
+    Vary: "Origin",
   };
+
+  if (isAllowedOrigin(origin)) {
+    headers["Access-Control-Allow-Origin"] = origin;
+    headers["Access-Control-Allow-Credentials"] = "true";
+  }
+
+  return headers;
 }
 
 export function handleCorsPreflight(req: NextRequest) {

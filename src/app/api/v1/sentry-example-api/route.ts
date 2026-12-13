@@ -1,5 +1,6 @@
 import * as Sentry from "@sentry/nextjs";
-import { connection } from "next/server";
+import { NextResponse, connection } from "next/server";
+
 class SentryExampleAPIError extends Error {
   constructor(message: string | undefined) {
     super(message);
@@ -7,9 +8,11 @@ class SentryExampleAPIError extends Error {
   }
 }
 
-// A faulty API route to test Sentry's error monitoring
+// A faulty API route to test Sentry's error monitoring (disabled in production)
 export async function GET() {
-  // Opt out of prerendering so the error is thrown at request time
+  if (process.env.NODE_ENV === "production") {
+    return NextResponse.json({ error: "Not Found" }, { status: 404 });
+  }
   await connection();
   Sentry.logger.info("Sentry example API called");
   throw new SentryExampleAPIError(

@@ -6,6 +6,7 @@ import { SignJWT } from "jose";
 import { getDb } from "@/lib/mongodb";
 import { User } from "@/lib/models";
 import { getCorsHeaders, handleCorsPreflight } from "@/lib/cors";
+import { enforceRateLimit } from "@/lib/rateLimit";
 
 function escapeRegex(s: string) {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -18,6 +19,16 @@ export async function OPTIONS(req: NextRequest) {
 export async function POST(req: NextRequest) {
   const origin = req.headers.get("origin");
   const cors = getCorsHeaders(origin);
+
+  const rl = await enforceRateLimit(req, {
+    maxRequests: 10,
+    windowMs: 15 * 60_000,
+    keyPrefix: "mobile-auth",
+  });
+  if (rl) {
+    Object.entries(cors).forEach(([k, v]) => rl.headers.set(k, v));
+    return rl;
+  }
 
   try {
     const { email, password } = await req.json();

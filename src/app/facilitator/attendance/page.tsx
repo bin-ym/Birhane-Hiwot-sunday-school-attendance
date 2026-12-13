@@ -6,7 +6,7 @@ export default function AttendanceFacilitatorDashboard() {
   const { data: session } = useSession();
 
   return (
-    <div className="p-8 max-w-7xl mx-auto animate-fade-in relative z-10 w-full mb-[200px]">
+    <div className="p-8 max-w-7xl mx-auto animate-fade-in relative z-10 w-full">
       <div className="mb-8 border-b border-gray-100 pb-5">
         <h1 className="text-3xl font-extrabold bg-clip-text text-transparent bg-gradient-to-r from-blue-700 to-indigo-600">
           Welcome, {session?.user?.name || "Attendance Facilitator"}
