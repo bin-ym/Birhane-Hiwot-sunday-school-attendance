@@ -149,8 +149,9 @@ export async function fetchSchedulesForDate(
 
 export async function submitAttendance(payload: {
   date: string;
+  calendar?: "ethiopian" | "gregorian";
   classSessionId?: string;
-  scheduleId?: string;
+  scheduleSessionId?: string;
   attendance: Array<{
     studentId: string;
     date: string;
@@ -163,7 +164,10 @@ export async function submitAttendance(payload: {
 }) {
   return apiFetch("/api/v1/attendance", {
     method: "POST",
-    body: JSON.stringify(payload),
+    body: JSON.stringify({
+      ...payload,
+      calendar: payload.calendar ?? "ethiopian",
+    }),
   });
 }
 

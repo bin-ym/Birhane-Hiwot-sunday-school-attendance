@@ -285,7 +285,8 @@ export default function AttendancePage({ user, onLogout }: AttendancePageProps) 
 
       await submitAttendance({
         date: formattedDate,
-        scheduleId: activeSchedule?.id,
+        calendar: "ethiopian",
+        scheduleSessionId: activeSchedule?.id,
         classSessionId: activeSchedule?.classSessionId,
         attendance: payload,
       });
