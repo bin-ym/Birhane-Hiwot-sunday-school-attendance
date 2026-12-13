@@ -2,7 +2,7 @@
   "info": {
     "_postman_id": "bh-ss-api-collection",
     "name": "Birhane Hiwot Sunday School - QA API",
-    "description": "QA Postman collection for the Birhane Hiwot Sunday School Attendance Management System (ብርሃነ ሕይወት ሰንበት ትምህርት ቤት የአቴንዳንስ እና የትምህርት ክፍል አስተዳደር ሲስተም).\n\n## Setup\n1. Import this collection and `Birhane-Hiwot.postman_environment.json`.\n2. Verify environment variables (`baseUrl`, test account emails & passwords).\n3. Run **Setup → Create Super Admin (one-time)** if initializing a fresh database.\n4. Run **Auth → Get CSRF Token**, then **Auth → Login (Credentials)** before running role-protected web endpoints.\n5. Alternatively, run **Auth → Mobile Login (JWT)** to test the mobile token workflow.\n\n## Managed Roles\n- Super Admin (ሊቀ ትጉሃን ገብረመስቀል)\n- HR Admin (ቀሲስ ዳዊት በቀለ)\n- Education Admin (ሊቀ ዲያቆናት ሰለሞን)\n- Attendance Facilitator (ዲ/ን ቴዎድሮስ ካሳሁን)\n- Education Facilitator (መርጌታ ዘርዓይ በርሄ)\n- Teacher (መምህር አስፋው ወልደሥላሴ)",
+    "description": "QA Postman collection for the Birhane Hiwot Sunday School Attendance Management System (ብርሃነ ሕይወት ሰንበት ትምህርት ቤት የአቴንዳንስ እና የትምህርት ክፍል አስተዳደር ሲስተም).\n\n## Setup\n1. Import this collection and `Birhane-Hiwot.postman_environment.json`.\n2. Verify environment variables (`baseUrl`, test account emails & passwords).\n    3. Configure `SUPER_ADMIN_SETUP_TOKEN` on the server and in the Postman environment before running **Setup → Create Super Admin (one-time)** on a fresh database.\n4. Run **Auth → Get CSRF Token**, then **Auth → Login (Credentials)** before running role-protected web endpoints.\n5. Alternatively, run **Auth → Mobile Login (JWT)** to test the mobile token workflow.\n\n## Managed Roles\n- Super Admin (ሊቀ ትጉሃን ገብረመስቀል)\n- HR Admin (ቀሲስ ዳዊት በቀለ)\n- Education Admin (ሊቀ ዲያቆናት ሰለሞን)\n- Attendance Facilitator (ዲ/ን ቴዎድሮስ ካሳሁን)\n- Education Facilitator (መርጌታ ዘርዓይ በርሄ)\n- Teacher (መምህር አስፋው ወልደሥላሴ)",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [{ "key": "baseUrl", "value": "http://localhost:3000" }],
@@ -29,7 +29,7 @@
           "request": {
             "method": "GET",
             "header": [],
-            "url": "{{baseUrl}}/api/auth/csrf"
+            "url": "{{baseUrl}}/api/v1/auth/csrf"
           }
         },
         {
@@ -81,7 +81,7 @@
                 }
               ]
             },
-            "url": "{{baseUrl}}/api/auth/callback/credentials"
+            "url": "{{baseUrl}}/api/v1/auth/callback/credentials"
           }
         },
         {
@@ -104,7 +104,7 @@
           "request": {
             "method": "GET",
             "header": [],
-            "url": "{{baseUrl}}/api/auth/session"
+            "url": "{{baseUrl}}/api/v1/auth/session"
           }
         },
         {
@@ -133,7 +133,7 @@
               "mode": "raw",
               "raw": "{\n  \"email\": \"{{attendanceFacilitatorEmail}}\",\n  \"password\": \"{{attendanceFacilitatorPassword}}\"\n}"
             },
-            "url": "{{baseUrl}}/api/mobile/auth"
+            "url": "{{baseUrl}}/api/v1/mobile/auth"
           }
         },
         {
@@ -161,7 +161,7 @@
                 }
               ]
             },
-            "url": "{{baseUrl}}/api/auth/signout"
+            "url": "{{baseUrl}}/api/v1/auth/signout"
           }
         }
       ]
@@ -176,8 +176,41 @@
               "listen": "test",
               "script": {
                 "exec": [
-                  "pm.test('Created or already exists', () => {",
-                  "  pm.expect(pm.response.code).to.be.oneOf([200, 201]);",
+                  "pm.test('Created Super Admin', () => {",
+                  "  pm.response.to.have.status(201);",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "x-super-admin-setup-token", "value": "{{superAdminSetupToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"ሊቀ ትጉሃን ገብረመስቀል\",\n  \"email\": \"{{superAdminEmail}}\",\n  \"password\": \"{{superAdminPassword}}\"\n}"
+            },
+            "url": "{{baseUrl}}/api/v1/setup/super-admin"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Student Portal",
+      "item": [
+        {
+          "name": "Activate Student Account",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Account activated or already active', () => {",
+                  "  pm.expect(pm.response.code).to.be.oneOf([201, 409]);",
                   "});"
                 ],
                 "type": "text/javascript"
@@ -189,9 +222,48 @@
             "header": [{ "key": "Content-Type", "value": "application/json" }],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"name\": \"ሊቀ ትጉሃን ገብረመስቀል\",\n  \"email\": \"{{superAdminEmail}}\",\n  \"password\": \"{{superAdminPassword}}\",\n  \"confirm\": \"CREATE_SUPER_ADMIN\"\n}"
+              "raw": "{\n  \"uniqueId\": \"{{studentUniqueId}}\",\n  \"phone\": \"{{studentPhone}}\",\n  \"birthYear\": \"{{studentBirthYear}}\",\n  \"password\": \"{{studentPassword}}\"\n}"
             },
-            "url": "{{baseUrl}}/api/setup/super-admin"
+            "url": "{{baseUrl}}/api/v1/student-portal/activate"
+          }
+        },
+        {
+          "name": "Login Student (Credentials)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/x-www-form-urlencoded" }
+            ],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                { "key": "csrfToken", "value": "{{csrfToken}}", "type": "text" },
+                { "key": "email", "value": "{{studentUniqueId}}", "type": "text" },
+                { "key": "password", "value": "{{studentPassword}}", "type": "text" },
+                { "key": "json", "value": "true", "type": "text" },
+                { "key": "callbackUrl", "value": "{{baseUrl}}/login", "type": "text" }
+              ]
+            },
+            "url": "{{baseUrl}}/api/v1/auth/callback/credentials"
+          }
+        },
+        {
+          "name": "Get Student Dashboard",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Student dashboard loaded', () => pm.response.to.have.status(200));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/student-portal/dashboard"
           }
         }
       ]
@@ -218,9 +290,9 @@
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{baseUrl}}/api/students?grade={{grade}}&academicYear={{academicYear}}&limit=50",
+              "raw": "{{baseUrl}}/api/v1/students?grade={{grade}}&academicYear={{academicYear}}&limit=50",
               "host": ["{{baseUrl}}"],
-              "path": ["api", "students"],
+              "path": ["api", "v1", "students"],
               "query": [
                 { "key": "grade", "value": "{{grade}}" },
                 { "key": "academicYear", "value": "{{academicYear}}" },
@@ -236,9 +308,9 @@
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{baseUrl}}/api/students?uniqueId={{studentUniqueId}}",
+              "raw": "{{baseUrl}}/api/v1/students?uniqueId={{studentUniqueId}}",
               "host": ["{{baseUrl}}"],
-              "path": ["api", "students"],
+              "path": ["api", "v1", "students"],
               "query": [{ "key": "uniqueId", "value": "{{studentUniqueId}}" }]
             }
           }
@@ -262,7 +334,7 @@
           "request": {
             "method": "GET",
             "header": [],
-            "url": "{{baseUrl}}/api/students/{{studentUniqueId}}"
+            "url": "{{baseUrl}}/api/v1/students/{{studentUniqueId}}"
           }
         },
         {
@@ -288,7 +360,7 @@
               "mode": "raw",
               "raw": "{\n  \"Unique_ID\": \"{{studentUniqueId}}\",\n  \"First_Name\": \"አማኑኤል\",\n  \"Father_Name\": \"ተክሌ\",\n  \"Grandfather_Name\": \"ገብረማርያም\",\n  \"Mothers_Name\": \"ወለተ ዮሐንስ\",\n  \"Christian_Name\": \"ኃይለ ሚካኤል\",\n  \"DOB_Date\": \"15\",\n  \"DOB_Month\": \"05\",\n  \"DOB_Year\": \"2010\",\n  \"Age\": 8,\n  \"Sex\": \"Male\",\n  \"Phone_Number\": \"0911234567\",\n  \"Class\": \"Regular\",\n  \"Occupation\": \"Student\",\n  \"School\": \"አቡነ ጎርጎርዮስ\",\n  \"Address\": \"ሲቪል ሰርቪስ አካባቢ\",\n  \"Academic_Year\": \"{{academicYear}}\",\n  \"Grade\": \"{{grade}}\",\n  \"Classification\": \"Regular\",\n  \"userRole\": \"Super Admin\"\n}"
             },
-            "url": "{{baseUrl}}/api/students"
+            "url": "{{baseUrl}}/api/v1/students"
           }
         },
         {
@@ -300,7 +372,7 @@
               "mode": "raw",
               "raw": "{\n  \"Unique_ID\": \"BH-2018-FAC-01\",\n  \"First_Name\": \"ዮናስ\",\n  \"Father_Name\": \"ተስፋዬ\",\n  \"Grandfather_Name\": \"ኃይሉ\",\n  \"Mothers_Name\": \"አልማዝ በቀለ\",\n  \"Christian_Name\": \"ወልደ ማርያም\",\n  \"DOB_Date\": \"01\",\n  \"DOB_Month\": \"04\",\n  \"DOB_Year\": \"2011\",\n  \"Age\": 7,\n  \"Sex\": \"Male\",\n  \"Phone_Number\": \"0911334455\",\n  \"Class\": \"Regular\",\n  \"Occupation\": \"Student\",\n  \"School\": \"ዳይመንድ\",\n  \"Address\": \"መሪ\",\n  \"Academic_Year\": \"{{academicYear}}\",\n  \"Grade\": \"{{grade}}\",\n  \"Classification\": \"Regular\",\n  \"userRole\": \"Attendance Facilitator\",\n  \"userEmail\": \"{{attendanceFacilitatorEmail}}\"\n}"
             },
-            "url": "{{baseUrl}}/api/students"
+            "url": "{{baseUrl}}/api/v1/students"
           }
         },
         {
@@ -312,7 +384,7 @@
               "mode": "raw",
               "raw": "{\n  \"First_Name\": \"አማኑኤል\",\n  \"Father_Name\": \"ተክሌ\",\n  \"Grandfather_Name\": \"ገብረማርያም\",\n  \"Mothers_Name\": \"ወለተ ዮሐንስ\",\n  \"Christian_Name\": \"ኃይለ ሚካኤል\",\n  \"Phone_Number\": \"0911998877\",\n  \"Occupation\": \"Student\",\n  \"School\": \"አቡነ ጎርጎርዮስ\",\n  \"Address\": \"ሲቪል ሰርቪስ አካባቢ\",\n  \"Academic_Year\": \"{{academicYear}}\",\n  \"Grade\": \"{{grade}}\",\n  \"Classification\": \"Regular\"\n}"
             },
-            "url": "{{baseUrl}}/api/students/{{studentId}}"
+            "url": "{{baseUrl}}/api/v1/students/{{studentId}}"
           }
         },
         {
@@ -324,7 +396,7 @@
               "mode": "raw",
               "raw": "{\n  \"photo_data_url\": \"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==\"\n}"
             },
-            "url": "{{baseUrl}}/api/students/{{studentId}}"
+            "url": "{{baseUrl}}/api/v1/students/{{studentId}}"
           }
         },
         {
@@ -336,7 +408,7 @@
               "mode": "raw",
               "raw": "{\n  \"generateQR\": true\n}"
             },
-            "url": "{{baseUrl}}/api/students/{{studentId}}"
+            "url": "{{baseUrl}}/api/v1/students/{{studentId}}"
           }
         },
         {
@@ -361,7 +433,7 @@
               "mode": "raw",
               "raw": "{\n  \"First_Name\": \"አማኑኤል\",\n  \"Father_Name\": \"ተክሌ\",\n  \"Grandfather_Name\": \"ገብረማርያም\",\n  \"Mothers_Name\": \"ወለተ ዮሐንስ\",\n  \"Sex\": \"Male\"\n}"
             },
-            "url": "{{baseUrl}}/api/students/check-duplicate"
+            "url": "{{baseUrl}}/api/v1/students/check-duplicate"
           }
         },
         {
@@ -386,7 +458,7 @@
               "mode": "raw",
               "raw": "{\n  \"academicYear\": \"{{academicYear}}\",\n  \"grade\": \"{{grade}}\",\n  \"classification\": \"Regular\"\n}"
             },
-            "url": "{{baseUrl}}/api/students/count"
+            "url": "{{baseUrl}}/api/v1/students/count"
           }
         },
         {
@@ -394,7 +466,7 @@
           "request": {
             "method": "GET",
             "header": [],
-            "url": "{{baseUrl}}/api/students/total"
+            "url": "{{baseUrl}}/api/v1/students/total"
           }
         },
         {
@@ -402,7 +474,7 @@
           "request": {
             "method": "GET",
             "header": [],
-            "url": "{{baseUrl}}/api/students/{{studentId}}/qr"
+            "url": "{{baseUrl}}/api/v1/students/{{studentId}}/qr"
           }
         },
         {
@@ -410,7 +482,7 @@
           "request": {
             "method": "GET",
             "header": [],
-            "url": "{{baseUrl}}/api/students/{{studentId}}/payments"
+            "url": "{{baseUrl}}/api/v1/students/{{studentId}}/payments"
           }
         },
         {
@@ -422,7 +494,7 @@
               "mode": "raw",
               "raw": "{\n  \"id\": \"{{studentId}}\"\n}"
             },
-            "url": "{{baseUrl}}/api/students"
+            "url": "{{baseUrl}}/api/v1/students"
           }
         }
       ]
@@ -436,9 +508,9 @@
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{baseUrl}}/api/attendance?date={{attendanceDate}}&grade={{grade}}&academicYear={{academicYear}}",
+              "raw": "{{baseUrl}}/api/v1/attendance?date={{attendanceDate}}&grade={{grade}}&academicYear={{academicYear}}",
               "host": ["{{baseUrl}}"],
-              "path": ["api", "attendance"],
+              "path": ["api", "v1", "attendance"],
               "query": [
                 { "key": "date", "value": "{{attendanceDate}}" },
                 { "key": "grade", "value": "{{grade}}" },
@@ -475,9 +547,9 @@
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{baseUrl}}/api/attendance?date={{attendanceDate}}&grade={{grade}}&academicYear={{academicYear}}&summary=true",
+              "raw": "{{baseUrl}}/api/v1/attendance?date={{attendanceDate}}&grade={{grade}}&academicYear={{academicYear}}&summary=true",
               "host": ["{{baseUrl}}"],
-              "path": ["api", "attendance"],
+              "path": ["api", "v1", "attendance"],
               "query": [
                 { "key": "date", "value": "{{attendanceDate}}" },
                 { "key": "grade", "value": "{{grade}}" },
@@ -512,7 +584,7 @@
               "mode": "raw",
               "raw": "{\n  \"date\": \"{{attendanceDate}}\",\n  \"attendance\": [\n    {\n      \"studentId\": \"{{studentId}}\",\n      \"date\": \"{{attendanceDate}}\",\n      \"present\": true,\n      \"hasPermission\": false,\n      \"reason\": \"\",\n      \"markedBy\": \"Attendance Facilitator\",\n      \"timestamp\": \"15 Tir 2018\"\n    }\n  ]\n}"
             },
-            "url": "{{baseUrl}}/api/attendance"
+            "url": "{{baseUrl}}/api/v1/attendance"
           }
         },
         {
@@ -520,7 +592,7 @@
           "request": {
             "method": "GET",
             "header": [],
-            "url": "{{baseUrl}}/api/attendance/{{studentId}}"
+            "url": "{{baseUrl}}/api/v1/attendance/{{studentId}}"
           }
         },
         {
@@ -529,9 +601,9 @@
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{baseUrl}}/api/attendance/temp?date={{attendanceDate}}&markedBy=Attendance%20Facilitator",
+              "raw": "{{baseUrl}}/api/v1/attendance/temp?date={{attendanceDate}}&markedBy=Attendance%20Facilitator",
               "host": ["{{baseUrl}}"],
-              "path": ["api", "attendance", "temp"],
+              "path": ["api", "v1", "attendance", "temp"],
               "query": [
                 { "key": "date", "value": "{{attendanceDate}}" },
                 { "key": "markedBy", "value": "Attendance Facilitator" }
@@ -549,7 +621,7 @@
           "request": {
             "method": "GET",
             "header": [],
-            "url": "{{baseUrl}}/api/facilitators"
+            "url": "{{baseUrl}}/api/v1/facilitators"
           }
         },
         {
@@ -557,7 +629,7 @@
           "request": {
             "method": "GET",
             "header": [],
-            "url": "{{baseUrl}}/api/facilitators/roles"
+            "url": "{{baseUrl}}/api/v1/facilitators/roles"
           }
         },
         {
@@ -566,9 +638,9 @@
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{baseUrl}}/api/facilitators?id={{facilitatorId}}",
+              "raw": "{{baseUrl}}/api/v1/facilitators?id={{facilitatorId}}",
               "host": ["{{baseUrl}}"],
-              "path": ["api", "facilitators"],
+              "path": ["api", "v1", "facilitators"],
               "query": [{ "key": "id", "value": "{{facilitatorId}}" }]
             }
           }
@@ -595,7 +667,7 @@
               "mode": "raw",
               "raw": "{\n  \"name\": \"ዲ/ን ቴዎድሮስ ካሳሁን\",\n  \"email\": \"{{attendanceFacilitatorEmail}}\",\n  \"password\": \"{{attendanceFacilitatorPassword}}\",\n  \"role\": \"Attendance Facilitator\",\n  \"grade\": [\"{{grade}}\"]\n}"
             },
-            "url": "{{baseUrl}}/api/facilitators"
+            "url": "{{baseUrl}}/api/v1/facilitators"
           }
         },
         {
@@ -607,7 +679,7 @@
               "mode": "raw",
               "raw": "{\n  \"id\": \"{{facilitatorId}}\",\n  \"name\": \"ዲ/ን ቴዎድሮስ ካሳሁን\",\n  \"email\": \"{{attendanceFacilitatorEmail}}\",\n  \"role\": \"Attendance Facilitator\",\n  \"grade\": [\"{{grade}}\"]\n}"
             },
-            "url": "{{baseUrl}}/api/facilitators"
+            "url": "{{baseUrl}}/api/v1/facilitators"
           }
         },
         {
@@ -619,7 +691,7 @@
               "mode": "raw",
               "raw": "{\n  \"canAddStudent\": true\n}"
             },
-            "url": "{{baseUrl}}/api/facilitators/{{facilitatorId}}"
+            "url": "{{baseUrl}}/api/v1/facilitators/{{facilitatorId}}"
           }
         },
         {
@@ -627,7 +699,7 @@
           "request": {
             "method": "GET",
             "header": [],
-            "url": "{{baseUrl}}/api/facilitators/total"
+            "url": "{{baseUrl}}/api/v1/facilitators/total"
           }
         },
         {
@@ -639,7 +711,7 @@
               "mode": "raw",
               "raw": "{\n  \"id\": \"{{facilitatorId}}\"\n}"
             },
-            "url": "{{baseUrl}}/api/facilitators"
+            "url": "{{baseUrl}}/api/v1/facilitators"
           }
         }
       ]
@@ -652,7 +724,7 @@
           "request": {
             "method": "GET",
             "header": [],
-            "url": "{{baseUrl}}/api/education-facilitators"
+            "url": "{{baseUrl}}/api/v1/education-facilitators"
           }
         },
         {
@@ -677,7 +749,7 @@
               "mode": "raw",
               "raw": "{\n  \"name\": \"መርጌታ ዘርዓይ በርሄ\",\n  \"email\": \"{{educationFacilitatorEmail}}\",\n  \"password\": \"{{educationFacilitatorPassword}}\"\n}"
             },
-            "url": "{{baseUrl}}/api/education-facilitators"
+            "url": "{{baseUrl}}/api/v1/education-facilitators"
           }
         },
         {
@@ -689,7 +761,7 @@
               "mode": "raw",
               "raw": "{\n  \"id\": \"{{educationFacilitatorId}}\",\n  \"name\": \"መርጌታ ዘርዓይ በርሄ\",\n  \"email\": \"{{educationFacilitatorEmail}}\"\n}"
             },
-            "url": "{{baseUrl}}/api/education-facilitators"
+            "url": "{{baseUrl}}/api/v1/education-facilitators"
           }
         },
         {
@@ -701,7 +773,7 @@
               "mode": "raw",
               "raw": "{\n  \"id\": \"{{educationFacilitatorId}}\"\n}"
             },
-            "url": "{{baseUrl}}/api/education-facilitators"
+            "url": "{{baseUrl}}/api/v1/education-facilitators"
           }
         }
       ]
@@ -714,7 +786,7 @@
           "request": {
             "method": "GET",
             "header": [],
-            "url": "{{baseUrl}}/api/teachers"
+            "url": "{{baseUrl}}/api/v1/teachers"
           }
         },
         {
@@ -723,9 +795,9 @@
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{baseUrl}}/api/teachers?id={{teacherId}}",
+              "raw": "{{baseUrl}}/api/v1/teachers?id={{teacherId}}",
               "host": ["{{baseUrl}}"],
-              "path": ["api", "teachers"],
+              "path": ["api", "v1", "teachers"],
               "query": [{ "key": "id", "value": "{{teacherId}}" }]
             }
           }
@@ -752,7 +824,7 @@
               "mode": "raw",
               "raw": "{\n  \"name\": \"መምህር አስፋው ወልደሥላሴ\",\n  \"email\": \"{{teacherEmail}}\",\n  \"password\": \"{{teacherPassword}}\",\n  \"grade\": \"{{grade}}\",\n  \"assignedSubjects\": [\"ስርዓተ ቤተክርስቲያን\", \"ነገረ ሃይማኖት\"]\n}"
             },
-            "url": "{{baseUrl}}/api/teachers"
+            "url": "{{baseUrl}}/api/v1/teachers"
           }
         },
         {
@@ -764,7 +836,7 @@
               "mode": "raw",
               "raw": "{\n  \"id\": \"{{teacherId}}\",\n  \"name\": \"መምህር አስፋው ወልደሥላሴ\",\n  \"email\": \"{{teacherEmail}}\",\n  \"grade\": \"{{grade}}\",\n  \"assignedSubjects\": [\"ስርዓተ ቤተክርስቲያን\", \"ነገረ ሃይማኖት\", \"የመጽሐፍ ቅዱስ ጥናት\"]\n}"
             },
-            "url": "{{baseUrl}}/api/teachers"
+            "url": "{{baseUrl}}/api/v1/teachers"
           }
         },
         {
@@ -776,7 +848,7 @@
               "mode": "raw",
               "raw": "{\n  \"id\": \"{{teacherId}}\"\n}"
             },
-            "url": "{{baseUrl}}/api/teachers"
+            "url": "{{baseUrl}}/api/v1/teachers"
           }
         }
       ]
@@ -790,9 +862,9 @@
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{baseUrl}}/api/subjects?academicYear={{academicYear}}&grade={{grade}}",
+              "raw": "{{baseUrl}}/api/v1/subjects?academicYear={{academicYear}}&grade={{grade}}",
               "host": ["{{baseUrl}}"],
-              "path": ["api", "subjects"],
+              "path": ["api", "v1", "subjects"],
               "query": [
                 { "key": "academicYear", "value": "{{academicYear}}" },
                 { "key": "grade", "value": "{{grade}}" },
@@ -823,7 +895,7 @@
               "mode": "raw",
               "raw": "{\n  \"name\": \"ስርዓተ ቤተክርስቲያን\",\n  \"grade\": \"{{grade}}\",\n  \"gradeNumber\": 1,\n  \"academicYear\": \"{{academicYear}}\"\n}"
             },
-            "url": "{{baseUrl}}/api/subjects"
+            "url": "{{baseUrl}}/api/v1/subjects"
           }
         },
         {
@@ -835,7 +907,7 @@
               "mode": "raw",
               "raw": "{\n  \"subjects\": [\n    { \"name\": \"ነገረ ሃይማኖት\", \"grade\": \"{{grade}}\", \"gradeNumber\": 1, \"academicYear\": \"{{academicYear}}\" },\n    { \"name\": \"የመጽሐፍ ቅዱስ ጥናት\", \"grade\": \"{{grade}}\", \"gradeNumber\": 1, \"academicYear\": \"{{academicYear}}\" },\n    { \"name\": \"ክርስቲያናዊ ስነ ምግባር\", \"grade\": \"{{grade}}\", \"gradeNumber\": 1, \"academicYear\": \"{{academicYear}}\" },\n    { \"name\": \"የቤተክርስቲያን ታሪክ\", \"grade\": \"{{grade}}\", \"gradeNumber\": 1, \"academicYear\": \"{{academicYear}}\" },\n    { \"name\": \"ግዕዝ ቋንቋ\", \"grade\": \"{{grade}}\", \"gradeNumber\": 1, \"academicYear\": \"{{academicYear}}\" },\n    { \"name\": \"መዝሙር\", \"grade\": \"{{grade}}\", \"gradeNumber\": 1, \"academicYear\": \"{{academicYear}}\" }\n  ]\n}"
             },
-            "url": "{{baseUrl}}/api/subjects/batch"
+            "url": "{{baseUrl}}/api/v1/subjects/batch"
           }
         },
         {
@@ -847,7 +919,7 @@
               "mode": "raw",
               "raw": "{\n  \"name\": \"ስርዓተ ቤተክርስቲያን\"\n}"
             },
-            "url": "{{baseUrl}}/api/subjects/{{subjectGroupId}}"
+            "url": "{{baseUrl}}/api/v1/subjects/{{subjectGroupId}}"
           }
         }
       ]
@@ -860,7 +932,7 @@
           "request": {
             "method": "GET",
             "header": [],
-            "url": "{{baseUrl}}/api/teacher-assignments"
+            "url": "{{baseUrl}}/api/v1/teacher-assignments"
           }
         },
         {
@@ -885,7 +957,7 @@
               "mode": "raw",
               "raw": "{\n  \"teacherId\": \"{{teacherId}}\",\n  \"subjectId\": \"{{subjectGroupId}}\",\n  \"grade\": \"{{grade}}\",\n  \"academicYear\": \"{{academicYear}}\"\n}"
             },
-            "url": "{{baseUrl}}/api/teacher-assignments"
+            "url": "{{baseUrl}}/api/v1/teacher-assignments"
           }
         },
         {
@@ -893,7 +965,7 @@
           "request": {
             "method": "DELETE",
             "header": [],
-            "url": "{{baseUrl}}/api/teacher-assignments/{{assignmentId}}"
+            "url": "{{baseUrl}}/api/v1/teacher-assignments/{{assignmentId}}"
           }
         }
       ]
@@ -907,9 +979,9 @@
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{baseUrl}}/api/category-periods?academicYear={{academicYear}}",
+              "raw": "{{baseUrl}}/api/v1/category-periods?academicYear={{academicYear}}",
               "host": ["{{baseUrl}}"],
-              "path": ["api", "category-periods"],
+              "path": ["api", "v1", "category-periods"],
               "query": [
                 { "key": "academicYear", "value": "{{academicYear}}" }
               ]
@@ -936,7 +1008,7 @@
               "mode": "raw",
               "raw": "{\n  \"classification\": \"Regular\",\n  \"academicYear\": \"{{academicYear}}\",\n  \"startDate\": \"2018-01-01\",\n  \"endDate\": \"2018-12-30\",\n  \"registrationClosedDate\": \"\",\n  \"isActive\": true\n}"
             },
-            "url": "{{baseUrl}}/api/category-periods"
+            "url": "{{baseUrl}}/api/v1/category-periods"
           }
         },
         {
@@ -948,7 +1020,7 @@
               "mode": "raw",
               "raw": "{\n  \"classification\": \"Regular\",\n  \"academicYear\": \"{{academicYear}}\",\n  \"registrationClosedDate\": \"2018-01-01\",\n  \"isActive\": true\n}"
             },
-            "url": "{{baseUrl}}/api/category-periods"
+            "url": "{{baseUrl}}/api/v1/category-periods"
           }
         }
       ]
@@ -961,7 +1033,7 @@
           "request": {
             "method": "GET",
             "header": [],
-            "url": "{{baseUrl}}/api/student-results"
+            "url": "{{baseUrl}}/api/v1/student-results"
           }
         },
         {
@@ -970,9 +1042,9 @@
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{baseUrl}}/api/student-results?studentId={{studentId}}",
+              "raw": "{{baseUrl}}/api/v1/student-results?studentId={{studentId}}",
               "host": ["{{baseUrl}}"],
-              "path": ["api", "student-results"],
+              "path": ["api", "v1", "student-results"],
               "query": [{ "key": "studentId", "value": "{{studentId}}" }]
             }
           }
@@ -999,7 +1071,7 @@
               "mode": "raw",
               "raw": "{\n  \"studentId\": \"{{studentId}}\",\n  \"studentName\": \"አማኑኤል ተክሌ ገብረማርያም\",\n  \"subjectId\": \"{{subjectGroupId}}\",\n  \"subjectName\": \"ስርዓተ ቤተክርስቲያን\",\n  \"academicYear\": \"{{academicYear}}\",\n  \"assignment1\": 9,\n  \"assignment2\": 10,\n  \"midTest\": 28,\n  \"finalExam\": 48,\n  \"remarks\": \"እጅግ በጣም ጥሩ ውጤት\"\n}"
             },
-            "url": "{{baseUrl}}/api/student-results"
+            "url": "{{baseUrl}}/api/v1/student-results"
           }
         },
         {
@@ -1007,7 +1079,7 @@
           "request": {
             "method": "GET",
             "header": [],
-            "url": "{{baseUrl}}/api/student-results/{{resultId}}"
+            "url": "{{baseUrl}}/api/v1/student-results/{{resultId}}"
           }
         },
         {
@@ -1019,7 +1091,7 @@
               "mode": "raw",
               "raw": "{\n  \"studentName\": \"አማኑኤል ተክሌ ገብረማርያም\",\n  \"subjectName\": \"ስርዓተ ቤተክርስቲያን\",\n  \"assignment1\": 10,\n  \"assignment2\": 10,\n  \"midTest\": 29,\n  \"finalExam\": 49,\n  \"remarks\": \"የተሻሻለ ውጤት\"\n}"
             },
-            "url": "{{baseUrl}}/api/student-results/{{resultId}}"
+            "url": "{{baseUrl}}/api/v1/student-results/{{resultId}}"
           }
         },
         {
@@ -1027,7 +1099,7 @@
           "request": {
             "method": "DELETE",
             "header": [],
-            "url": "{{baseUrl}}/api/student-results/{{resultId}}"
+            "url": "{{baseUrl}}/api/v1/student-results/{{resultId}}"
           }
         }
       ]
@@ -1041,9 +1113,9 @@
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{baseUrl}}/api/student-requests?status=pending",
+              "raw": "{{baseUrl}}/api/v1/student-requests?status=pending",
               "host": ["{{baseUrl}}"],
-              "path": ["api", "student-requests"],
+              "path": ["api", "v1", "student-requests"],
               "query": [{ "key": "status", "value": "pending" }]
             }
           }
@@ -1053,7 +1125,7 @@
           "request": {
             "method": "GET",
             "header": [],
-            "url": "{{baseUrl}}/api/student-requests/{{studentRequestId}}"
+            "url": "{{baseUrl}}/api/v1/student-requests/{{studentRequestId}}"
           }
         },
         {
@@ -1078,7 +1150,7 @@
               "mode": "raw",
               "raw": "{\n  \"studentData\": {\n    \"Unique_ID\": \"BH-REQ-2018-01\",\n    \"First_Name\": \"ሳሙኤል\",\n    \"Father_Name\": \"ኃይሉ\",\n    \"Grandfather_Name\": \"ደስታ\",\n    \"Mothers_Name\": \"እቴነሽ ወርቁ\",\n    \"Christian_Name\": \"ገብረ መስቀል\",\n    \"DOB_Date\": \"10\",\n    \"DOB_Month\": \"03\",\n    \"DOB_Year\": \"2012\",\n    \"Age\": 6,\n    \"Sex\": \"Male\",\n    \"Phone_Number\": \"0911556677\",\n    \"Class\": \"Regular\",\n    \"Occupation\": \"Student\",\n    \"School\": \"ቅዱስ ሚካኤል\",\n    \"Address\": \"ጥቁር አባይ/ሚካኤል ጀርባ አካባቢ\",\n    \"Academic_Year\": \"{{academicYear}}\",\n    \"Grade\": \"{{grade}}\",\n    \"Classification\": \"Regular\"\n  },\n  \"requestedBy\": \"Attendance Facilitator\",\n  \"requestedByName\": \"ዲ/ን ቴዎድሮስ ካሳሁን\"\n}"
             },
-            "url": "{{baseUrl}}/api/student-requests"
+            "url": "{{baseUrl}}/api/v1/student-requests"
           }
         },
         {
@@ -1090,7 +1162,7 @@
               "mode": "raw",
               "raw": "{\n  \"id\": \"{{studentRequestId}}\",\n  \"status\": \"approved\",\n  \"approvedBy\": \"Super Admin\"\n}"
             },
-            "url": "{{baseUrl}}/api/student-requests"
+            "url": "{{baseUrl}}/api/v1/student-requests"
           }
         },
         {
@@ -1102,7 +1174,7 @@
               "mode": "raw",
               "raw": "{\n  \"id\": \"{{studentRequestId}}\",\n  \"status\": \"rejected\",\n  \"approvedBy\": \"Super Admin\",\n  \"rejectionReason\": \"መረጃው ያልተሟላ ነው\"\n}"
             },
-            "url": "{{baseUrl}}/api/student-requests"
+            "url": "{{baseUrl}}/api/v1/student-requests"
           }
         }
       ]
@@ -1132,9 +1204,9 @@
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{baseUrl}}/api/payment?year={{academicYear}}&studentId={{studentId}}",
+              "raw": "{{baseUrl}}/api/v1/payment?year={{academicYear}}&studentId={{studentId}}",
               "host": ["{{baseUrl}}"],
-              "path": ["api", "payment"],
+              "path": ["api", "v1", "payment"],
               "query": [
                 { "key": "year", "value": "{{academicYear}}" },
                 { "key": "studentId", "value": "{{studentId}}" }
@@ -1151,7 +1223,7 @@
               "mode": "raw",
               "raw": "{\n  \"year\": \"{{academicYear}}\",\n  \"studentId\": \"{{studentId}}\",\n  \"data\": {\n    \"Meskerem\": { \"status\": \"Paid\", \"amount\": \"500\" },\n    \"Tikimt\": { \"status\": \"Paid\", \"amount\": \"500\" },\n    \"Hidar\": { \"status\": \"Paid\", \"amount\": \"500\" },\n    \"Tahsas\": { \"status\": \"Paid\", \"amount\": \"500\" },\n    \"Tir\": { \"status\": \"Paid\", \"amount\": \"500\" },\n    \"Yekatit\": { \"status\": \"Not Paid\", \"amount\": \"\" },\n    \"Megabit\": { \"status\": \"Not Paid\", \"amount\": \"\" },\n    \"Miyazia\": { \"status\": \"Not Paid\", \"amount\": \"\" },\n    \"Ginbot\": { \"status\": \"Not Paid\", \"amount\": \"\" },\n    \"Sene\": { \"status\": \"Not Paid\", \"amount\": \"\" },\n    \"Hamle\": { \"status\": \"Not Paid\", \"amount\": \"\" },\n    \"Nehase\": { \"status\": \"Not Paid\", \"amount\": \"\" },\n    \"Pagumē\": { \"status\": \"Not Paid\", \"amount\": \"\" }\n  }\n}"
             },
-            "url": "{{baseUrl}}/api/payment"
+            "url": "{{baseUrl}}/api/v1/payment"
           }
         }
       ]
@@ -1179,7 +1251,7 @@
           "request": {
             "method": "GET",
             "header": [],
-            "url": "{{baseUrl}}/api/admin-users"
+            "url": "{{baseUrl}}/api/v1/admin-users"
           }
         },
         {
@@ -1191,7 +1263,7 @@
               "mode": "raw",
               "raw": "{\n  \"name\": \"ቀሲስ ዳዊት በቀለ\",\n  \"email\": \"{{hrAdminEmail}}\",\n  \"password\": \"{{hrAdminPassword}}\",\n  \"role\": \"HR Admin\"\n}"
             },
-            "url": "{{baseUrl}}/api/admin-users"
+            "url": "{{baseUrl}}/api/v1/admin-users"
           }
         },
         {
@@ -1203,7 +1275,7 @@
               "mode": "raw",
               "raw": "{\n  \"name\": \"ሊቀ ዲያቆናት ሰለሞን\",\n  \"email\": \"{{educationAdminEmail}}\",\n  \"password\": \"{{educationAdminPassword}}\",\n  \"role\": \"Education Admin\"\n}"
             },
-            "url": "{{baseUrl}}/api/admin-users"
+            "url": "{{baseUrl}}/api/v1/admin-users"
           }
         },
         {
@@ -1215,7 +1287,7 @@
               "mode": "raw",
               "raw": "{\n  \"id\": \"{{adminUserId}}\",\n  \"name\": \"ቀሲስ ዳዊት በቀለ\",\n  \"email\": \"{{hrAdminEmail}}\"\n}"
             },
-            "url": "{{baseUrl}}/api/admin-users"
+            "url": "{{baseUrl}}/api/v1/admin-users"
           }
         },
         {
@@ -1227,7 +1299,7 @@
               "mode": "raw",
               "raw": "{\n  \"id\": \"{{adminUserId}}\"\n}"
             },
-            "url": "{{baseUrl}}/api/admin-users"
+            "url": "{{baseUrl}}/api/v1/admin-users"
           }
         }
       ]
@@ -1244,7 +1316,7 @@
               "mode": "raw",
               "raw": "{\n  \"text\": \"BH-2018-001.sample-hmac-signature-placeholder\"\n}"
             },
-            "url": "{{baseUrl}}/api/qr/verify"
+            "url": "{{baseUrl}}/api/v1/qr/verify"
           }
         }
       ]
@@ -1271,9 +1343,9 @@
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{baseUrl}}/api/audit-logs?limit=50",
+              "raw": "{{baseUrl}}/api/v1/audit-logs?limit=50",
               "host": ["{{baseUrl}}"],
-              "path": ["api", "audit-logs"],
+              "path": ["api", "v1", "audit-logs"],
               "query": [
                 { "key": "limit", "value": "50" },
                 { "key": "collection", "value": "", "disabled": true },
@@ -1288,9 +1360,9 @@
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{baseUrl}}/api/audit-logs?collection=students&limit=20",
+              "raw": "{{baseUrl}}/api/v1/audit-logs?collection=students&limit=20",
               "host": ["{{baseUrl}}"],
-              "path": ["api", "audit-logs"],
+              "path": ["api", "v1", "audit-logs"],
               "query": [
                 { "key": "collection", "value": "students" },
                 { "key": "limit", "value": "20" }
@@ -1304,9 +1376,9 @@
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{baseUrl}}/api/audit-logs?action=delete&limit=20",
+              "raw": "{{baseUrl}}/api/v1/audit-logs?action=delete&limit=20",
               "host": ["{{baseUrl}}"],
-              "path": ["api", "audit-logs"],
+              "path": ["api", "v1", "audit-logs"],
               "query": [
                 { "key": "action", "value": "delete" },
                 { "key": "limit", "value": "20" }
@@ -1341,9 +1413,9 @@
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{baseUrl}}/api/notifications?limit=20",
+              "raw": "{{baseUrl}}/api/v1/notifications?limit=20",
               "host": ["{{baseUrl}}"],
-              "path": ["api", "notifications"],
+              "path": ["api", "v1", "notifications"],
               "query": [{ "key": "limit", "value": "20" }]
             }
           }
@@ -1357,7 +1429,7 @@
               "mode": "raw",
               "raw": "{\n  \"type\": \"system\",\n  \"title\": \"Test Notification\",\n  \"message\": \"This is a test notification from the Postman collection.\",\n  \"targetRoles\": [\"Super Admin\"]\n}"
             },
-            "url": "{{baseUrl}}/api/notifications"
+            "url": "{{baseUrl}}/api/v1/notifications"
           }
         },
         {
@@ -1369,7 +1441,7 @@
               "mode": "raw",
               "raw": "{\n  \"markAll\": true\n}"
             },
-            "url": "{{baseUrl}}/api/notifications"
+            "url": "{{baseUrl}}/api/v1/notifications"
           }
         }
       ]
@@ -1401,7 +1473,7 @@
           "request": {
             "method": "GET",
             "header": [],
-            "url": "{{baseUrl}}/api/health"
+            "url": "{{baseUrl}}/api/v1/health"
           }
         }
       ]
@@ -1414,7 +1486,7 @@
           "request": {
             "method": "GET",
             "header": [],
-            "url": "{{baseUrl}}/api/sheet/health"
+            "url": "{{baseUrl}}/api/v1/sheet/health"
           }
         },
         {
@@ -1423,9 +1495,9 @@
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{baseUrl}}/api/sheet?sheet=students",
+              "raw": "{{baseUrl}}/api/v1/sheet?sheet=students",
               "host": ["{{baseUrl}}"],
-              "path": ["api", "sheet"],
+              "path": ["api", "v1", "sheet"],
               "query": [{ "key": "sheet", "value": "students" }]
             }
           }
@@ -1436,9 +1508,9 @@
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{baseUrl}}/api/cron/aggregate-attendance?date={{attendanceDate}}",
+              "raw": "{{baseUrl}}/api/v1/cron/aggregate-attendance?date={{attendanceDate}}",
               "host": ["{{baseUrl}}"],
-              "path": ["api", "cron", "aggregate-attendance"],
+              "path": ["api", "v1", "cron", "aggregate-attendance"],
               "query": [{ "key": "date", "value": "{{attendanceDate}}" }]
             }
           }

@@ -3,17 +3,38 @@ import { getDb } from "@/lib/mongodb";
 import { NextRequest, NextResponse } from "next/server";
 import { getTodayEthiopianDateISO } from "@/lib/utils";
 import { StudentResult } from '@/lib/models';
+import { requireAuth, requirePermission } from "@/lib/apiAuth";
+import { normalizeRole } from "@/lib/rbac";
+import { getStudentIdentifiers, ownsStudentRecord } from "@/lib/studentAccess";
+import type { Filter } from "mongodb";
 
 // GET /api/student-results → return all results or by studentId
 export async function GET(req: NextRequest) {
+  const { token, error } = await requireAuth(req);
+  if (error) return error;
+
   try {
-    const db = await getDb();
     const url = new URL(req.url);
     const studentId = url.searchParams.get("studentId");
+    const role = normalizeRole(token.role);
+    let query: Filter<StudentResult>;
 
-    // If studentId provided → filter by it, otherwise return all
-    const query = studentId ? { studentId } : {};
+    if (role === "Student") {
+      const studentIdentifiers = getStudentIdentifiers(token);
+      if (studentIdentifiers.length === 0) {
+        return NextResponse.json({ error: "Student account is not linked" }, { status: 403 });
+      }
+      if (studentId && !ownsStudentRecord(token, studentId)) {
+        return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+      }
+      query = { studentId: { $in: studentIdentifiers } };
+    } else {
+      const permission = await requirePermission(req, "results:view");
+      if (permission.error) return permission.error;
+      query = studentId ? { studentId } : {};
+    }
 
+    const db = await getDb();
     const results = await db.collection<StudentResult>("student_results").find(query).toArray();
 
     const transformed = results.map(r => ({
@@ -30,6 +51,9 @@ export async function GET(req: NextRequest) {
 
 // POST /api/student-results → create new result
 export async function POST(req: NextRequest) {
+  const { error } = await requirePermission(req, "results:write");
+  if (error) return error;
+
   try {
     const db = await getDb();
     const data = await req.json();

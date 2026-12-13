@@ -3,12 +3,23 @@ import { NextRequest, NextResponse } from "next/server";
 import { ObjectId } from "mongodb";
 import { getDb } from "@/lib/mongodb";
 import { StudentResult } from "@/lib/models";
+import { requireAuth, requirePermission } from "@/lib/apiAuth";
+import { normalizeRole } from "@/lib/rbac";
+import { ownsStudentRecord } from "@/lib/studentAccess";
 
 // GET /api/student-results/:id
 export async function GET(
   req: NextRequest,
   { params }: { params: Promise<{ id:string }> }
 ) {
+  const { token, error } = await requireAuth(req);
+  if (error) return error;
+  const isStudent = normalizeRole(token.role) === "Student";
+  if (!isStudent) {
+    const permission = await requirePermission(req, "results:view");
+    if (permission.error) return permission.error;
+  }
+
   try {
     const { id } = await params;
 
@@ -23,6 +34,12 @@ export async function GET(
 
     if (!result) {
       return NextResponse.json({ error: "Result not found" }, { status: 404 });
+    }
+
+    if (isStudent) {
+      if (!ownsStudentRecord(token, result.studentId)) {
+        return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+      }
     }
 
     return NextResponse.json({ ...result, _id: result._id.toString() });
@@ -40,6 +57,9 @@ export async function PUT(
   req: NextRequest,
   { params }: { params: Promise<{ id:string }> }
 ) {
+  const { error: authError } = await requirePermission(req, "results:write");
+  if (authError) return authError;
+
   try {
     const { id } = await params;
 
@@ -106,6 +126,9 @@ export async function DELETE(
   req: NextRequest,
   { params }: { params: Promise<{ id:string }> }
 ) {
+  const { error: authError } = await requirePermission(req, "results:write");
+  if (authError) return authError;
+
   try {
     const { id } = await params;
 

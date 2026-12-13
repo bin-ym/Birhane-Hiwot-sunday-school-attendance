@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "Birhane Hiwot Sunday School — Attendance & Education Management API",
-    "description": "REST API for the Birhane Hiwot Sunday School Attendance Management System (ብርሃነ ሕይወት ሰንበት ትምህርት ቤት የአቴንዳንስ እና የትምህርት ክፍል አስተዳደር ሲስተም).\n\n## Authentication Flow\n1. **Web (NextAuth Credentials)**:\n   - `GET /api/auth/csrf` → `{ csrfToken }`\n   - `POST /api/auth/callback/credentials` with form-urlencoded fields: `csrfToken`, `email`, `password`, `json=true`.\n   - Cookie `next-auth.session-token` is issued and validated by Next.js session handlers.\n2. **Mobile (Direct JWT)**:\n   - `POST /api/mobile/auth` with JSON `{ email, password }` → returns `{ token, user }` (7-day signed JWT).\n\n## Role-Based Access Control (RBAC)\n- **Super Admin**: Complete administrative access across all modules, settings, and department accounts.\n- **HR Admin**: Manages attendance facilitators, student records, and attendance oversight.\n- **Education Admin**: Manages teachers, subjects, grade curricula, education facilitators, and student academic results.\n- **Attendance Facilitator**: Marks attendance for assigned grades; creates new students when granted `canAddStudent`.\n- **Education Facilitator**: Manages student result recordings and educational reports.\n- **Teacher**: Accesses assigned classes, subjects, and student rosters.",
+    "description": "REST API for the Birhane Hiwot Sunday School Attendance Management System (ብርሃነ ሕይወት ሰንበት ትምህርት ቤት የአቴንዳንስ እና የትምህርት ክፍል አስተዳደር ሲስተም).\n\n## Authentication Flow\n1. **Web (NextAuth Credentials)**:\n   - `GET /api/v1/auth/csrf` → `{ csrfToken }`\n   - `POST /api/v1/auth/callback/credentials` with form-urlencoded fields: `csrfToken`, `email`, `password`, `json=true`.\n   - Cookie `next-auth.session-token` is issued and validated by Next.js session handlers.\n2. **Mobile (Direct JWT)**:\n   - `POST /api/v1/mobile/auth` with JSON `{ email, password }` → returns `{ token, user }` (7-day signed JWT).\n\n## Role-Based Access Control (RBAC)\n- **Super Admin**: Complete administrative access across all modules, settings, and department accounts.\n- **HR Admin**: Manages attendance facilitators, student records, and attendance oversight.\n- **Education Admin**: Manages teachers, subjects, grade curricula, education facilitators, and student academic results.\n- **Attendance Facilitator**: Marks attendance for assigned grades; creates new students when granted `canAddStudent`.\n- **Education Facilitator**: Manages student result recordings and educational reports.\n- **Teacher**: Accesses assigned classes, subjects, and student rosters.",
     "version": "1.0.0"
   },
   "servers": [
@@ -19,6 +19,7 @@
     { "name": "Auth", "description": "NextAuth session management and Mobile JWT authentication" },
     { "name": "Setup", "description": "Initial one-time Super Admin bootstrap" },
     { "name": "Students", "description": "Student registration, CRUD, duplicate check, grade counts, QR codes, and profile lookups" },
+    { "name": "Student Portal", "description": "Student account activation and authenticated self-service dashboard" },
     { "name": "Attendance", "description": "Attendance marking (bulk upsert with locking), queries, summaries, student history, and temp drafts" },
     { "name": "Facilitators", "description": "Attendance & Education Facilitator user management, grade assignment, and student-creation toggle" },
     { "name": "Education Facilitators", "description": "Dedicated education facilitator user management (Super Admin & Education Admin)" },
@@ -45,7 +46,13 @@
         "type": "http",
         "scheme": "bearer",
         "bearerFormat": "JWT",
-        "description": "Mobile app authorization token returned by /api/mobile/auth."
+        "description": "Mobile app authorization token returned by /api/v1/mobile/auth."
+      },
+      "superAdminSetupToken": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "x-super-admin-setup-token",
+        "description": "One-time bootstrap secret configured as SUPER_ADMIN_SETUP_TOKEN on the server."
       }
     },
     "schemas": {
@@ -373,6 +380,55 @@
           "password": { "type": "string", "example": "Facilitator123!" }
         }
       },
+      "StudentPortalActivationRequest": {
+        "type": "object",
+        "required": ["uniqueId", "phone", "birthYear", "password"],
+        "properties": {
+          "uniqueId": { "type": "string", "example": "ብሕ/19/09/003" },
+          "phone": { "type": "string", "example": "+251911000000" },
+          "birthYear": { "type": "string", "example": "2010" },
+          "password": { "type": "string", "minLength": 8, "writeOnly": true }
+        }
+      },
+      "StudentPortalActivationResponse": {
+        "type": "object",
+        "required": ["message", "uniqueId"],
+        "properties": {
+          "message": { "type": "string", "example": "Student account activated successfully." },
+          "uniqueId": { "type": "string", "example": "ብሕ/19/09/003" }
+        }
+      },
+      "StudentPortalDashboardResponse": {
+        "type": "object",
+        "required": ["student", "summary", "attendance", "results", "payments", "enrollment"],
+        "properties": {
+          "student": {
+            "type": "object",
+            "required": ["id", "uniqueId", "name"],
+            "properties": {
+              "id": { "type": "string", "example": "65d89f1234567890abcdef01" },
+              "uniqueId": { "type": "string", "example": "ብሕ/19/09/003" },
+              "name": { "type": "string", "example": "አማኑኤል ተክሌ ገብረማርያም" },
+              "grade": { "type": "string", "example": "አራተኛ ክፍል" },
+              "status": { "type": "string", "example": "active" }
+            }
+          },
+          "summary": {
+            "type": "object",
+            "properties": {
+              "attendanceRecords": { "type": "integer", "example": 24 },
+              "present": { "type": "integer", "example": 22 },
+              "absent": { "type": "integer", "example": 2 },
+              "resultsCount": { "type": "integer", "example": 5 },
+              "paidPayments": { "type": "integer", "example": 3 }
+            }
+          },
+          "attendance": { "type": "array", "items": { "type": "object", "additionalProperties": true } },
+          "results": { "type": "array", "items": { "$ref": "#/components/schemas/StudentResult" } },
+          "payments": { "type": "array", "items": { "type": "object", "additionalProperties": true } },
+          "enrollment": { "type": "object", "nullable": true, "additionalProperties": true }
+        }
+      },
       "MobileAuthResponse": {
         "type": "object",
         "required": ["token", "user"],
@@ -407,7 +463,7 @@
   },
   "security": [{ "sessionCookie": [] }],
   "paths": {
-    "/api/auth/csrf": {
+    "/api/v1/auth/csrf": {
       "get": {
         "tags": ["Auth"],
         "summary": "Get CSRF token",
@@ -429,7 +485,7 @@
         }
       }
     },
-    "/api/auth/session": {
+    "/api/v1/auth/session": {
       "get": {
         "tags": ["Auth"],
         "summary": "Get current web session",
@@ -462,7 +518,7 @@
         }
       }
     },
-    "/api/auth/callback/credentials": {
+    "/api/v1/auth/callback/credentials": {
       "post": {
         "tags": ["Auth"],
         "summary": "Web login (credentials callback)",
@@ -493,7 +549,7 @@
         }
       }
     },
-    "/api/auth/signout": {
+    "/api/v1/auth/signout": {
       "post": {
         "tags": ["Auth"],
         "summary": "Web logout",
@@ -517,7 +573,7 @@
         }
       }
     },
-    "/api/mobile/auth": {
+    "/api/v1/mobile/auth": {
       "options": {
         "tags": ["Auth"],
         "summary": "Mobile CORS preflight",
@@ -554,24 +610,23 @@
         }
       }
     },
-    "/api/setup/super-admin": {
+    "/api/v1/setup/super-admin": {
       "post": {
         "tags": ["Setup"],
         "summary": "Create Super Admin (one-time bootstrap)",
-        "description": "Idempotent initialization endpoint. Creates initial Super Admin account when none exists. Requires confirmation phrase CREATE_SUPER_ADMIN.",
-        "security": [],
+        "description": "Creates the initial Super Admin only when no Super Admin exists. Requires the server-configured SUPER_ADMIN_SETUP_TOKEN header. Configure a random secret of at least 32 characters and remove it after setup.",
+        "security": [{ "superAdminSetupToken": [] }],
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "type": "object",
-                "required": ["email", "password", "confirm"],
+                "required": ["email", "password"],
                 "properties": {
                   "name": { "type": "string", "default": "Super Admin", "example": "ሊቀ ትጉሃን ገብረመስቀል" },
                   "email": { "type": "string", "format": "email", "example": "superadmin@birhanehiwot.org" },
-                  "password": { "type": "string", "minLength": 6, "example": "SuperAdminPass123!" },
-                  "confirm": { "type": "string", "enum": ["CREATE_SUPER_ADMIN"], "example": "CREATE_SUPER_ADMIN" }
+                  "password": { "type": "string", "minLength": 8, "writeOnly": true }
                 }
               }
             }
@@ -593,26 +648,65 @@
               }
             }
           },
-          "200": {
-            "description": "Super Admin already exists (no creation performed)",
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "409": { "description": "Super Admin exists, setup is in progress, or email is already in use" },
+          "429": { "description": "Too many setup attempts" },
+          "503": { "description": "Setup token is not configured" }
+        }
+      }
+    },
+    "/api/v1/student-portal/activate": {
+      "post": {
+        "tags": ["Student Portal"],
+        "summary": "Activate a student portal account",
+        "description": "Verifies a registered student's ID, phone number, and birth year, then creates a Student account using a password chosen by the student. Student ID is used as the login username.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/StudentPortalActivationRequest" }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Account activated",
             "content": {
               "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "message": { "type": "string", "example": "Super Admin already exists" },
-                    "created": { "type": "boolean", "example": false }
-                  }
-                }
+                "schema": { "$ref": "#/components/schemas/StudentPortalActivationResponse" }
               }
             }
           },
           "400": { "$ref": "#/components/responses/BadRequest" },
-          "409": { "description": "Email already exists with another role" }
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "409": { "description": "Student account is already activated" }
         }
       }
     },
-    "/api/students": {
+    "/api/v1/student-portal/dashboard": {
+      "get": {
+        "tags": ["Student Portal"],
+        "summary": "Get the authenticated student's portal dashboard",
+        "description": "Returns only the student record linked to the authenticated Student account, including attendance, results, payments, and current enrollment.",
+        "security": [{ "sessionCookie": [] }],
+        "responses": {
+          "200": {
+            "description": "Student dashboard data",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/StudentPortalDashboardResponse" }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
+    "/api/v1/students": {
       "get": {
         "tags": ["Students"],
         "summary": "List students with filters",
@@ -684,7 +778,7 @@
         }
       }
     },
-    "/api/students/{studentId}": {
+    "/api/v1/students/{studentId}": {
       "parameters": [
         {
           "name": "studentId",
@@ -754,7 +848,7 @@
         }
       }
     },
-    "/api/students/check-duplicate": {
+    "/api/v1/students/check-duplicate": {
       "post": {
         "tags": ["Students"],
         "summary": "Check duplicate student identity",
@@ -794,7 +888,7 @@
         }
       }
     },
-    "/api/students/count": {
+    "/api/v1/students/count": {
       "post": {
         "tags": ["Students"],
         "summary": "Count students by academic year and grade",
@@ -836,7 +930,7 @@
         }
       }
     },
-    "/api/students/total": {
+    "/api/v1/students/total": {
       "get": {
         "tags": ["Students"],
         "summary": "Get total registered students count",
@@ -856,7 +950,7 @@
         }
       }
     },
-    "/api/students/{studentId}/qr": {
+    "/api/v1/students/{studentId}/qr": {
       "parameters": [
         { "name": "studentId", "in": "path", "required": true, "schema": { "type": "string" }, "description": "Student MongoDB ID" }
       ],
@@ -873,7 +967,7 @@
         }
       }
     },
-    "/api/students/{studentId}/payments": {
+    "/api/v1/students/{studentId}/payments": {
       "parameters": [
         { "name": "studentId", "in": "path", "required": true, "schema": { "type": "string" }, "description": "Student ID" }
       ],
@@ -886,7 +980,7 @@
         }
       }
     },
-    "/api/attendance": {
+    "/api/v1/attendance": {
       "get": {
         "tags": ["Attendance"],
         "summary": "List attendance records or summary statistics",
@@ -954,7 +1048,7 @@
         }
       }
     },
-    "/api/attendance/{studentId}": {
+    "/api/v1/attendance/{studentId}": {
       "parameters": [
         { "name": "studentId", "in": "path", "required": true, "schema": { "type": "string" }, "description": "Valid student ObjectId" }
       ],
@@ -974,7 +1068,7 @@
         }
       }
     },
-    "/api/attendance/temp": {
+    "/api/v1/attendance/temp": {
       "get": {
         "tags": ["Attendance"],
         "summary": "Get temporary / draft attendance records",
@@ -987,7 +1081,7 @@
         }
       }
     },
-    "/api/facilitators/roles": {
+    "/api/v1/facilitators/roles": {
       "get": {
         "tags": ["Facilitators"],
         "summary": "List available facilitator roles",
@@ -1012,7 +1106,7 @@
         }
       }
     },
-    "/api/facilitators": {
+    "/api/v1/facilitators": {
       "get": {
         "tags": ["Facilitators"],
         "summary": "List facilitators (scoped by requester role)",
@@ -1090,7 +1184,7 @@
         }
       }
     },
-    "/api/facilitators/{id}": {
+    "/api/v1/facilitators/{id}": {
       "parameters": [
         { "name": "id", "in": "path", "required": true, "schema": { "type": "string" }, "description": "Facilitator MongoDB ID" }
       ],
@@ -1116,7 +1210,7 @@
         }
       }
     },
-    "/api/facilitators/total": {
+    "/api/v1/facilitators/total": {
       "get": {
         "tags": ["Facilitators"],
         "summary": "Get total count of all facilitators",
@@ -1136,7 +1230,7 @@
         }
       }
     },
-    "/api/education-facilitators": {
+    "/api/v1/education-facilitators": {
       "get": {
         "tags": ["Education Facilitators"],
         "summary": "List education facilitators",
@@ -1227,7 +1321,7 @@
         }
       }
     },
-    "/api/teachers": {
+    "/api/v1/teachers": {
       "get": {
         "tags": ["Teachers"],
         "summary": "List teachers",
@@ -1306,7 +1400,7 @@
         }
       }
     },
-    "/api/subjects": {
+    "/api/v1/subjects": {
       "get": {
         "tags": ["Subjects"],
         "summary": "List grouped subjects",
@@ -1351,7 +1445,7 @@
         }
       }
     },
-    "/api/subjects/batch": {
+    "/api/v1/subjects/batch": {
       "post": {
         "tags": ["Subjects"],
         "summary": "Batch create subjects",
@@ -1379,7 +1473,7 @@
         }
       }
     },
-    "/api/subjects/{id}": {
+    "/api/v1/subjects/{id}": {
       "parameters": [
         { "name": "id", "in": "path", "required": true, "schema": { "type": "string" }, "description": "Subject group MongoDB ID" }
       ],
@@ -1420,7 +1514,7 @@
         }
       }
     },
-    "/api/teacher-assignments": {
+    "/api/v1/teacher-assignments": {
       "get": {
         "tags": ["Teacher Assignments"],
         "summary": "List all teacher-to-subject assignments",
@@ -1470,7 +1564,7 @@
         }
       }
     },
-    "/api/teacher-assignments/{id}": {
+    "/api/v1/teacher-assignments/{id}": {
       "parameters": [
         { "name": "id", "in": "path", "required": true, "schema": { "type": "string" }, "description": "Assignment MongoDB ID" }
       ],
@@ -1484,7 +1578,7 @@
         }
       }
     },
-    "/api/category-periods": {
+    "/api/v1/category-periods": {
       "get": {
         "tags": ["Category Periods"],
         "summary": "List registration periods",
@@ -1526,7 +1620,7 @@
         }
       }
     },
-    "/api/student-results": {
+    "/api/v1/student-results": {
       "get": {
         "tags": ["Student Results"],
         "summary": "List student exam results",
@@ -1570,7 +1664,7 @@
         }
       }
     },
-    "/api/student-results/{id}": {
+    "/api/v1/student-results/{id}": {
       "parameters": [
         { "name": "id", "in": "path", "required": true, "schema": { "type": "string" }, "description": "Student result MongoDB ID" }
       ],
@@ -1617,7 +1711,7 @@
         }
       }
     },
-    "/api/student-requests": {
+    "/api/v1/student-requests": {
       "get": {
         "tags": ["Student Requests"],
         "summary": "List new student registration requests",
@@ -1686,7 +1780,7 @@
         }
       }
     },
-    "/api/student-requests/{id}": {
+    "/api/v1/student-requests/{id}": {
       "parameters": [
         { "name": "id", "in": "path", "required": true, "schema": { "type": "string" }, "description": "Student request MongoDB ID" }
       ],
@@ -1707,7 +1801,7 @@
         }
       }
     },
-    "/api/payment": {
+    "/api/v1/payment": {
       "get": {
         "tags": ["Payments"],
         "summary": "Get monthly payment status for student",
@@ -1746,7 +1840,7 @@
         }
       }
     },
-    "/api/admin-users": {
+    "/api/v1/admin-users": {
       "get": {
         "tags": ["Admin Users"],
         "summary": "List department admin accounts",
@@ -1825,7 +1919,7 @@
         }
       }
     },
-    "/api/qr/verify": {
+    "/api/v1/qr/verify": {
       "post": {
         "tags": ["QR"],
         "summary": "Verify HMAC signed QR payload",
@@ -1860,7 +1954,7 @@
         }
       }
     },
-    "/api/sheet/health": {
+    "/api/v1/sheet/health": {
       "get": {
         "tags": ["Utilities"],
         "summary": "Google Sheets integration health check",
@@ -1887,7 +1981,7 @@
         }
       }
     },
-    "/api/sheet": {
+    "/api/v1/sheet": {
       "get": {
         "tags": ["Utilities"],
         "summary": "Fetch and normalize Google Sheets data",
@@ -1903,7 +1997,7 @@
         }
       }
     },
-    "/api/cron/aggregate-attendance": {
+    "/api/v1/cron/aggregate-attendance": {
       "get": {
         "tags": ["Utilities"],
         "summary": "Trigger attendance aggregation cron job",

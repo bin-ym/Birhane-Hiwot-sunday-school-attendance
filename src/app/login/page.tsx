@@ -18,8 +18,6 @@ export default function LoginPage() {
 
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
-  const [setupLoading, setSetupLoading] = useState(false);
-  const [setupMessage, setSetupMessage] = useState("");
 
   useEffect(() => {
     if (status === "authenticated" && session?.user?.role) {
@@ -46,7 +44,6 @@ export default function LoginPage() {
 
     setLoading(true);
     setError("");
-    setSetupMessage("");
 
     try {
       const res = await signIn("credentials", {
@@ -62,47 +59,6 @@ export default function LoginPage() {
       setError("Something went wrong. Please try again.");
     } finally {
       setLoading(false);
-    }
-  };
-
-  const handleSetupSuperAdmin = async () => {
-    setSetupLoading(true);
-    setSetupMessage("");
-    setError("");
-
-    try {
-      const res = await fetch("/api/v1/setup/super-admin", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          name: "YM Super Admin",
-          email,
-          password,
-          confirm: "CREATE_SUPER_ADMIN",
-        }),
-      });
-
-      const data = await res.json();
-
-      if (!res.ok) {
-        throw new Error(data.error || "Setup failed");
-      }
-
-      if (data.created) {
-        setSetupMessage(
-          "Super Admin account created. You can now sign in.",
-        );
-      } else {
-        setSetupMessage(
-          "Super Admin already exists. Please sign in.",
-        );
-      }
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setSetupLoading(false);
     }
   };
 
@@ -318,15 +274,6 @@ export default function LoginPage() {
               )}
             </button>
 
-            {/* Setup Message */}
-            {setupMessage && (
-              <div
-                className="rounded-lg border border-green-200 bg-green-50 p-3 text-green-600 text-sm"
-                role="status"
-              >
-                {setupMessage}
-              </div>
-            )}
           </form>
           <Link
             href="/student/activate"
