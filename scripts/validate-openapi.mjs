@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-const specPath = resolve(process.cwd(), "public/openapi.json");
+const specPath = resolve(process.cwd(), "src/lib/openapi.json");
 
 function resolveRef(root, ref) {
   if (!ref.startsWith("#/")) return true;

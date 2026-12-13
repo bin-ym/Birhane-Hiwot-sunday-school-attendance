@@ -33,7 +33,7 @@ export default function ApiDocsPage() {
       if (!SwaggerUIBundle || !containerRef.current) return;
       SwaggerUIBundle({
         domNode: containerRef.current,
-        url: "/openapi.json",
+        url: "/api/v1/openapi",
         deepLinking: true,
         docExpansion: "none",
         filter: true,
@@ -67,8 +67,8 @@ export default function ApiDocsPage() {
         </h1>
         <p className="text-sm text-slate-500">
           Spec:{" "}
-          <a className="underline" href="/openapi.json" target="_blank" rel="noreferrer">
-            /openapi.json
+          <a className="underline" href="/api/v1/openapi" target="_blank" rel="noreferrer">
+            /api/v1/openapi
           </a>{" "}
           ·{" "}
           <Link className="font-medium text-blue-600 underline" href="/scalar">

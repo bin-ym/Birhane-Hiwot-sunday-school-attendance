@@ -4,7 +4,7 @@ import { checkApiDocsAccess } from "@/lib/apiDocsGuard";
 
 const scalarHandler = ApiReference(
   {
-    url: "/openapi.json",
+    url: "/api/v1/openapi",
     // Disable external proxy so auth cookies and Bearer tokens stay first-party.
     proxyUrl: "",
     withDefaultFonts: false,
