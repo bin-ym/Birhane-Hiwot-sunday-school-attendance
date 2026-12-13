@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 
 const SWAGGER_CDN = "https://unpkg.com/swagger-ui-dist@5.17.14";
 
@@ -69,6 +70,10 @@ export default function ApiDocsPage() {
           <a className="underline" href="/openapi.json" target="_blank" rel="noreferrer">
             /openapi.json
           </a>{" "}
+          ·{" "}
+          <Link className="font-medium text-blue-600 underline" href="/scalar">
+            Open Scalar API Reference
+          </Link>{" "}
           · Login first via the Auth → credentials callback endpoints to test
           role-protected routes.
         </p>
