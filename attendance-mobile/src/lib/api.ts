@@ -136,7 +136,15 @@ export async function fetchSchedulesForDate(
     params.set("grade", grades[0]);
   }
   const data = await apiFetch(`/api/v1/schedules?${params.toString()}`);
-  return Array.isArray(data) ? data : [];
+  if (Array.isArray(data)) return data;
+  if (Array.isArray((data as { schedules?: unknown[] })?.schedules)) {
+    return (
+      data as {
+        schedules: Array<{ _id: string; status?: string; classSessionId?: string }>;
+      }
+    ).schedules;
+  }
+  return [];
 }
 
 export async function submitAttendance(payload: {

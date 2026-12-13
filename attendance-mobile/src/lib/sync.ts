@@ -40,13 +40,17 @@ export async function fullSync(date: string): Promise<{
 
   const [rawStudents, rawAttendance, schedules] = await Promise.all([
     fetchStudents(grades),
-    fetchAttendanceForDate(date),
-    fetchSchedulesForDate(date, grades),
+    fetchAttendanceForDate(date).catch(() => []),
+    fetchSchedulesForDate(date, grades).catch(() => []),
   ]);
-  const students = (rawStudents as Record<string, unknown>[]).map(mapStudent);
+  const studentList = Array.isArray(rawStudents)
+    ? (rawStudents as Record<string, unknown>[])
+    : [];
+  const students = studentList.map(mapStudent);
   const studentIds = new Set(students.map((student) => student.id));
+  const attendanceList = Array.isArray(rawAttendance) ? rawAttendance : [];
   const attendance = (
-    rawAttendance as Array<{
+    attendanceList as Array<{
       studentId: string;
       date: string;
       present: boolean;

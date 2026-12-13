@@ -33,6 +33,7 @@ export default function AttendancePage({ user, onLogout }: AttendancePageProps) 
   } | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [loadingData, setLoadingData] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [lastLoadedAt, setLastLoadedAt] = useState<string>();
 
   const grades = normalizeGrades(user.grade);
@@ -46,6 +47,7 @@ export default function AttendancePage({ user, onLogout }: AttendancePageProps) 
         return;
       }
       setLoadingData(true);
+      setLoadError(null);
       try {
         const result = await fullSync(formattedDate);
         setStudents(result.students);
@@ -56,7 +58,9 @@ export default function AttendancePage({ user, onLogout }: AttendancePageProps) 
           toast.success(`Loaded ${result.students.length} students from server`);
         }
       } catch (err) {
-        if (!silent) toast.error((err as Error).message);
+        const msg = (err as Error).message || "Failed to load students from server";
+        setLoadError(msg);
+        if (!silent) toast.error(msg);
       } finally {
         setLoadingData(false);
       }
@@ -330,6 +334,23 @@ export default function AttendancePage({ user, onLogout }: AttendancePageProps) 
               Offline attendance is disabled. Connect to Wi-Fi or mobile data to
               load students, scan QR codes, and submit attendance live.
             </p>
+          </div>
+        )}
+
+        {online && loadError && (
+          <div className="rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-800 shadow-xs flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <p className="font-bold">Could not load students</p>
+              <p className="text-xs text-red-700 mt-0.5 break-words">{loadError}</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => void handleRefresh(false)}
+              disabled={loadingData}
+              className="shrink-0 rounded-lg bg-red-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-red-700 disabled:opacity-50"
+            >
+              Retry
+            </button>
           </div>
         )}
 

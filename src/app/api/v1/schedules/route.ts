@@ -6,18 +6,30 @@ import { canAccess, normalizeRole, canManageScheduleForDepartment } from "@/lib/
 import { ScheduleSession, ScheduleStatus } from "@/lib/models";
 import { GRADES, CLASSIFICATION_GRADE_OPTIONS, StudentClassification } from "@/lib/constants";
 import { logAudit } from "@/lib/auditLog";
+import { getCorsHeaders, handleCorsPreflight } from "@/lib/cors";
 import {
   validateTimeWindow,
   detectScheduleConflict,
 } from "@/lib/scheduleService";
 
+export async function OPTIONS(req: NextRequest) {
+  return handleCorsPreflight(req);
+}
+
 export async function GET(req: NextRequest) {
+  const cors = getCorsHeaders(req.headers.get("origin"));
   const { token, error } = await requireAuth(req);
-  if (error) return error;
+  if (error) {
+    Object.entries(cors).forEach(([k, v]) => error.headers.set(k, v));
+    return error;
+  }
 
   const role = normalizeRole(token.role);
   if (!role || !canAccess(role, "schedule:view")) {
-    return NextResponse.json({ error: "Forbidden: insufficient schedule permissions" }, { status: 403 });
+    return NextResponse.json(
+      { error: "Forbidden: insufficient schedule permissions" },
+      { status: 403, headers: cors },
+    );
   }
 
   try {
@@ -95,9 +107,15 @@ export async function GET(req: NextRequest) {
       enrolledStudentsCount: countMap.get(s.grade) || 0,
     }));
 
-    return NextResponse.json({ schedules: enrichedSessions }, { status: 200 });
+    return NextResponse.json(
+      { schedules: enrichedSessions },
+      { status: 200, headers: cors },
+    );
   } catch (err) {
-    return NextResponse.json({ error: sanitizeError(err) }, { status: 500 });
+    return NextResponse.json(
+      { error: sanitizeError(err) },
+      { status: 500, headers: cors },
+    );
   }
 }
 
